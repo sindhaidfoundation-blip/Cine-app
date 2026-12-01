@@ -1,0 +1,48 @@
+name: Cine Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      eas_project_id:
+        description: "EAS project UUID from Expo project settings"
+        required: true
+        type: string
+
+jobs:
+  build-apk:
+    name: Build installable Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Link EAS project ID
+        env:
+          EAS_PROJECT_ID: ${{ inputs.eas_project_id }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = "app.json";
+            const config = JSON.parse(fs.readFileSync(file, "utf8"));
+            config.expo.extra = config.expo.extra || {};
+            config.expo.extra.eas = config.expo.extra.eas || {};
+            config.expo.extra.eas.projectId = process.env.EAS_PROJECT_ID;
+            fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n");
+          '
+
+      - name: Validate Expo configuration
+        run: npx expo config --type public
+
+      - name: Build Android APK with EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx eas-cli@latest build --platform android --profile preview --non-interactive
