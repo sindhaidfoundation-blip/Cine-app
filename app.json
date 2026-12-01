@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Cine",
+    "slug": "cine",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.cine.stream",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#090B12"
+      }
+    },
+    "plugins": [
+      "expo-video"
+    ]
+  }
+}
