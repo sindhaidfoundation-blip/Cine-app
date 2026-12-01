@@ -2,42 +2,46 @@
 
 Cine is an Android-first, dark-themed movie and documentary discovery app built with Expo and React Native.
 
-## Current starter features
+## Current app features
 
 - Dark streaming-style home screen
 - Movie and documentary catalogue with search and category filters
 - English / Urdu interface toggle
-- Favourites saved during the current app session
+- Session-only favourites
 - Title details and a video-player screen
-- Clear placeholders for licensed playback sources and owner-supplied ad IDs
+- Playback remains disabled for titles without a verified, licensed video source
 
-## Run locally
+## Build and validate through GitHub
 
-1. Install Node.js LTS.
-2. Install dependencies: `npm install`
-3. Start Expo: `npx expo start`
-4. Install Expo Go on an Android phone and scan the QR code, or press `a` to open an Android emulator.
+The repository includes two GitHub Actions workflows:
 
-## EAS project and Android build
+- **Cine Android CI** runs on pushes and pull requests to `main`. It installs dependencies, validates Expo configuration, and exports the Android JavaScript bundle.
+- **Cine Android APK** is a manual workflow that requests an EAS project UUID and builds an installable APK using the `preview` profile.
 
-The repository includes an EAS production workflow at `.eas/workflows/production-builds.yml`. It is a manual Android-only workflow and uses the `production` profile from `eas.json`.
+### One-time GitHub setup
 
-Before the first build:
+1. In your Expo account, create or open the Cine EAS project. GitHub App connection alone does not create the EAS project ID.
+2. In the Expo project settings, copy its EAS project UUID.
+3. In this GitHub repository, open **Settings → Secrets and variables → Actions → New repository secret**.
+4. Create a secret named `EXPO_TOKEN` containing an Expo access token generated from your Expo account. Never put the token in source code or commit it.
+5. Open **Actions → Cine Android APK → Run workflow**. Paste the EAS project UUID into the input and start the workflow.
 
-1. Sign in to the Expo account that will own Cine: `npx eas-cli@latest login`.
-2. From the repository root, link or create the EAS project: `npx eas-cli@latest init`.
-3. Confirm the generated project ID is saved in `app.json` under `expo.extra.eas.projectId`.
-4. In the Expo dashboard, connect the EAS project to this GitHub repository: `sindhaidfoundation-blip/Cine-app`.
-5. Validate the workflow: `npx eas-cli@latest workflow:validate .eas/workflows/production-builds.yml --non-interactive`.
-6. Start the workflow manually from the Expo dashboard after reviewing the EAS plan and build usage.
+The APK is produced by EAS Build and its link appears in the GitHub Actions run logs / Expo build page when the build finishes. EAS build usage may be billable and is subject to the Expo account's plan and limits. The workflow is manual; it will not start a paid build on every commit.
 
-A production Android build creates an Android App Bundle (AAB) as configured in `eas.json`; the `preview` profile creates an installable APK for device testing. No build artifact exists until EAS successfully completes a build.
+### EAS project linking
 
-## Important content and monetization notes
+The manual APK workflow writes the supplied project UUID into the runner's temporary copy of `app.json` before invoking EAS. It does not commit your project UUID back to the repository. If you prefer a permanently linked local project, add `expo.extra.eas.projectId` to `app.json` using the same UUID.
 
-The catalogue currently contains sample entries and open-film examples. A title being publicly viewable on another website does not automatically grant Cine permission to redistribute or stream it. Add full-length video sources only after verifying the exact video copy, soundtrack, territory, and commercial streaming rights.
+## Build profiles
 
-Advertising is not active yet. Add the owner's approved ad network app ID and placement IDs before enabling ads. Rewarded ads must unlock in-app viewing perks only; they must not promise cash or payouts.
+- `preview`: internal-distribution Android APK for device testing.
+- `production`: Android App Bundle (AAB), intended for Play Store release.
+
+## Content, rights, and monetization
+
+The catalogue contains sample entries and open-film examples. Public availability on another website does not automatically grant Cine permission to redistribute or stream a title. Add full-length video sources only after verifying the exact video copy, soundtrack, territory, and commercial streaming rights.
+
+Advertising is not active yet. Add the owner's approved ad network app ID and placement IDs before enabling ads. Rewarded ads should unlock in-app viewing perks only and must not promise cash or payouts.
 
 ## Remaining production work
 
@@ -45,4 +49,4 @@ Advertising is not active yet. Add the owner's approved ad network app ID and pl
 - Connect a secure backend for accounts, persistent favourites, catalogue management, and playback access.
 - Add owner-provided ad network IDs and test rewarded-ad unlocks.
 - Add age ratings, content notices, and regional availability checks.
-- Test the app on real Android devices and build/sign the release with EAS.
+- Test on real Android devices and complete release signing and store compliance.
