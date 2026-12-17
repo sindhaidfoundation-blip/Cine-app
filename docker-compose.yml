@@ -1,0 +1,40 @@
+services:
+  api:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      PORT: 8080
+      DATA_FILE: /data/projects.json
+      APP_ORIGIN: ${APP_ORIGIN:-*}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8080}
+      AI_PIPELINE_WEBHOOK_URL: http://worker:8090/jobs
+      PIPELINE_CALLBACK_SECRET: ${PIPELINE_CALLBACK_SECRET:-change-this-secret}
+      ENABLE_FACEBOOK_PUBLISHING: ${ENABLE_FACEBOOK_PUBLISHING:-false}
+      META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v23.0}
+      META_PAGE_ID: ${META_PAGE_ID:-}
+      META_PAGE_ACCESS_TOKEN: ${META_PAGE_ACCESS_TOKEN:-}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    volumes:
+      - cine_projects:/data
+    depends_on:
+      - worker
+  worker:
+    build: ./worker
+    restart: unless-stopped
+    environment:
+      PORT: 8090
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      PIPELINE_CALLBACK_SECRET: ${PIPELINE_CALLBACK_SECRET:-change-this-secret}
+    depends_on:
+      - ollama
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+    # First-time setup: docker compose exec ollama ollama pull qwen2.5:3b
+volumes:
+  cine_projects:
+  ollama_models:
