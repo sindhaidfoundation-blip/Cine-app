@@ -12,10 +12,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            backend/package-lock.json
       - name: Install mobile dependencies
         run: npm install
       - name: Validate Expo config
@@ -24,8 +20,8 @@ jobs:
         working-directory: backend
         run: npm install
       - name: Check backend syntax
-        run: node --check src/server.js
         working-directory: backend
+        run: node --check src/server.js
       - name: Run backend tests
         working-directory: backend
         run: npm test
