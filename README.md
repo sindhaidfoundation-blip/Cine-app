@@ -44,3 +44,23 @@ Check `http://localhost:8080/health`. See [backend setup and integration instruc
 This repository does not include paid AI generation credits, API credentials, a deployed worker, cloud media storage or a Meta Page token. To make media generation live, connect a real AI worker to the backend webhook and configure the callback secret. To publish on Facebook, complete Meta OAuth/Page authorization and configure the Page ID/token on the server. Do not commit secrets or put them in the mobile app.
 
 The backend JSON store is for local/single-instance use. Use a managed database and add user authentication, rate limits and restricted CORS before public multi-user production deployment.
+
+
+## Local-first AI starter (no paid API key)
+
+A Docker Compose stack is included for a local development workflow:
+- Node API stores project requests.
+- Local worker uses Ollama with `qwen2.5:3b` to create a script, narration, scene storyboard, original lyric draft and social caption.
+- Worker posts the generated plan back to the API; the Projects tab displays it.
+
+Start it with Docker Desktop and a machine with enough RAM:
+
+```bash
+cp .env.example .env
+docker compose up --build -d
+docker compose exec ollama ollama pull qwen2.5:3b
+```
+
+The first model download can be several GB. Configure the mobile app's `EXPO_PUBLIC_API_URL` to an address reachable from your phone (not localhost when using a physical phone).
+
+**Important:** This local starter generates the written production plan only. It does not yet render video clips, synthesize sung vocals or publish to Facebook automatically. Those steps require a compatible video/audio generation model or hosted provider, GPU/storage capacity, and Meta Page authorization. Facebook publishing remains disabled by default.
