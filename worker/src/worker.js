@@ -65,7 +65,8 @@ async function renderProject(project, plan) {
     await writeFile(file,title,'utf8');
     const clip=path.join(work,'clip-'+i+'.mp4');
     const duration=Math.min(60,Math.max(6,Math.ceil(targetDuration/scenes.length)));
-    const font=String(plan.language||project.language||'').toLowerCase().includes('hindi')?'/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf':(String(plan.language||project.language||'').toLowerCase().includes('urdu')||String(plan.language||project.language||'').toLowerCase().includes('arab'))?'/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf':'/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';\n    const filter="drawtext=fontfile="+font+":textfile='"+file+"':fontcolor=white:fontsize=42:line_spacing=14:box=1:boxcolor=black@0.35:boxborderw=28:x=(w-text_w)/2:y=(h-text_h)/2";
+    const font=String(plan.language||project.language||'').toLowerCase().includes('hindi')?'/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf':(String(plan.language||project.language||'').toLowerCase().includes('urdu')||String(plan.language||project.language||'').toLowerCase().includes('arab'))?'/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf':'/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+    const filter="drawtext=fontfile="+font+":textfile='"+file+"':fontcolor=white:fontsize=42:line_spacing=14:box=1:boxcolor=black@0.35:boxborderw=28:x=(w-text_w)/2:y=(h-text_h)/2";
     await run('ffmpeg',['-y','-f','lavfi','-i','color=c='+colors[i%colors.length]+':s=1280x720:r=24','-vf',filter,'-t',String(duration),'-an','-c:v','libx264','-pix_fmt','yuv420p',clip],{timeout:120000});
     clips.push(clip);
   }
