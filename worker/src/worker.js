@@ -8,11 +8,11 @@ const run = promisify(execFile);
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 const port = Number(process.env.PORT || 8090);
-const ollamaUrl = (process.env.OLLAMA_URL || 'http://ollama:11434').replace(/\\/$/, '');
+const ollamaUrl = (process.env.OLLAMA_URL || 'http://ollama:11434').replace(/\/$/, '');
 const model = process.env.OLLAMA_MODEL || 'qwen2.5:3b';
 const callbackSecret = process.env.PIPELINE_CALLBACK_SECRET || '';
 const callbackBase = process.env.API_INTERNAL_URL || 'http://api:8080';
-const publicBase = (process.env.PUBLIC_API_URL || 'http://localhost:8080').replace(/\\/$/, '');
+const publicBase = (process.env.PUBLIC_API_URL || 'http://localhost:8080').replace(/\/$/, '');
 const mediaDir = process.env.MEDIA_DIR || '/media';
 const maxWaitMs = Number(process.env.OLLAMA_TIMEOUT_MS || 300000);
 
@@ -61,7 +61,7 @@ async function renderProject(project, plan) {
   for (let i=0;i<scenes.length;i++) {
     const scene=scenes[i];
     const file=path.join(work,'scene-'+i+'.txt');
-    const title=String(scene.visual || scene.narration || ('Scene '+(i+1))).replace(/\\s+/g,' ').slice(0,420);
+    const title=String(scene.visual || scene.narration || ('Scene '+(i+1))).replace(/\s+/g,' ').slice(0,420);
     await writeFile(file,title,'utf8');
     const clip=path.join(work,'clip-'+i+'.mp4');
     const duration=Math.min(60,Math.max(6,Math.ceil(targetDuration/scenes.length)));
