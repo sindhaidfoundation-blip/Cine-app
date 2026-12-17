@@ -3,8 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';\nimport { fileURLToPath } from 'node:url';
-
+import path from 'node:path';\n
 const app = express();
 const port = Number(process.env.PORT || 8080);
 const dataFile = path.resolve(process.cwd(), process.env.DATA_FILE || './data/projects.json');\nconst mediaDir = path.resolve(process.env.MEDIA_DIR || './media');\napp.use('/media', express.static(mediaDir, { fallthrough: false, maxAge: '1d' }));
@@ -70,7 +69,7 @@ async function dispatchPipeline(project) {
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(process.env.AI_PIPELINE_WEBHOOK_SECRET ? { authorization: 'Bearer ' + process.env.AI_PIPELINE_WEBHOOK_SECRET } : {}) },
-      body: JSON.stringify({ event: 'cine.project.created', callbackUrl: process.env.PUBLIC_API_URL ? process.env.PUBLIC_API_URL + '/api/internal/projects/' + project.id + '/result' : undefined, project: safe(project) }),
+      body: JSON.stringify({ event: 'cine.project.created', callbackUrl: (process.env.API_INTERNAL_URL || process.env.PUBLIC_API_URL) ? (process.env.API_INTERNAL_URL || process.env.PUBLIC_API_URL) + '/api/internal/projects/' + project.id + '/result' : undefined, project: safe(project) }),
       signal: AbortSignal.timeout(20000)
     });
     const result = await response.json().catch(() => ({}));
@@ -140,7 +139,7 @@ app.post('/api/internal/projects/:id/result', async (req, res, next) => {
   try {
     if (!authMatches(bearer(req), process.env.PIPELINE_CALLBACK_SECRET)) return res.status(401).json({ error: 'Unauthorized callback.' });
     const { status, videoUrl, musicUrl, captionsUrl, postCaption, script, error } = req.body || {};
-    if (videoUrl && !/^https:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'videoUrl must use HTTPS.' });
+    if (videoUrl && !/^https?:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'videoUrl must use HTTP(S).' });
     let p = await updateProject(req.params.id, {
       status: status || (videoUrl ? 'ready_for_review' : 'processing'),
       ...(videoUrl ? { videoUrl } : {}), ...(musicUrl ? { musicUrl } : {}),
