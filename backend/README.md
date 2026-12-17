@@ -55,3 +55,10 @@ For approval mode, a completed video must be approved then explicitly published.
 ## Production notes
 
 The included JSON file store is suitable for local development and a single persistent server instance. For multiple instances or ephemeral hosting, replace it with PostgreSQL or another durable shared database. Restrict `APP_ORIGIN`, use HTTPS, configure rate limiting and add user authentication before public production use.
+
+
+## Local AI starter using Ollama
+
+At repository root, run `docker compose up --build -d`, then download the model with `docker compose exec ollama ollama pull qwen2.5:3b`. The worker uses this local model to produce a written script, narration, storyboard, lyric draft and social caption, then posts that plan back to the project API.
+
+This is a no-paid-provider starting point, but it is **not a video renderer**: generated video files, sung audio and automatic Facebook publishing still need a video/audio rendering provider or local GPU models, plus Meta Page authorization. See the root README for the current scope.
