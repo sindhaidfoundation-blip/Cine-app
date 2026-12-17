@@ -1,43 +1,46 @@
 # Cine AI Creator
 
-Expo / React Native mobile app for an AI-assisted video production workflow.
+Cine AI Creator is an Expo / React Native app and Node.js API for building topic-led video productions with soundtrack/song, captions and optional Facebook Page publishing.
 
-## Included in this first build
+## Repository structure
 
-- Topic-first creation flow
-- Auto language selection option plus manual language choices
-- Visual direction: realistic, cinematic, documentary, animation
-- Flexible duration presets
-- Background music, full AI song, or both
-- Caption generation toggle
-- Facebook publishing and approval settings
-- Projects and settings screens
-- Dark mobile-first interface
+- `App.js` — mobile app UI, project creation, project list, approval and publish actions.
+- `backend/` — REST API, durable local project store, AI worker webhook and authenticated result callback.
+- `app.json`, `eas.json` — Expo and EAS build configuration.
+- `.github/workflows/ci.yml` — basic CI validation.
 
 ## Run the mobile app
 
-1. Install Node.js (LTS).
-2. Install dependencies: `npm install`
-3. Start Expo: `npx expo start`
-4. Scan the QR code with Expo Go, or run `npx expo start --android`.
+1. Install Node.js 20+.
+2. From the repository root run `npm install`.
+3. Start Expo with `npx expo start`.
+4. Scan the QR code with Expo Go, or use `npx expo start --android`.
 
-## Important: connect the AI services
+Set `EXPO_PUBLIC_API_URL` to your deployed backend URL in the Expo build environment before creating projects.
 
-This repository contains the mobile application interface and its integration contract. Actual AI video, music/vocal, caption, storage and Facebook publishing require provider accounts and a secure backend. Those services are not included or activated by the mobile UI alone.
+## Run the backend
 
-Before enabling generation:
-- Deploy a backend API with `POST /api/projects`.
-- Set the API URL in `App.js` (`API_URL`).
-- Connect an AI video provider, an audio/music and voice provider, and a caption/transcription service in the backend.
-- Store provider API keys as server environment variables only. Never put secrets in the app.
-- Add secure media storage and job-status polling so long renders can finish in the background.
+```bash
+cd backend
+cp .env.example .env
+npm install
+npm run dev
+```
 
-Before Facebook publishing:
-- Create a Meta developer app and configure Facebook Login / Page authorization.
-- Request and obtain the permissions required for the Page publishing workflow.
-- Store Page tokens securely on the backend.
-- Keep approval required by default; only publish automatically when the Page owner has explicitly enabled it.
+Check `http://localhost:8080/health`. See [backend setup and integration instructions](backend/README.md).
 
-## Current status
+## What is implemented
 
-The mobile workflow UI is implemented. The app will show a setup message until `API_URL` is configured. AI rendering and live Facebook posting are not yet operational until the backend and provider credentials are connected and tested.
+- Topic-based project creation and configurable language, visual style, duration and music.
+- Backend project persistence and status API.
+- AI worker webhook contract and authenticated render-result callback.
+- Finished video and captions links in the mobile Projects screen.
+- Facebook Page video publishing endpoint, guarded by server-side configuration.
+- Approval-before-publishing and explicit automatic-publishing modes.
+- Expo EAS build profiles and GitHub Actions validation.
+
+## What still needs external setup
+
+This repository does not include paid AI generation credits, API credentials, a deployed worker, cloud media storage or a Meta Page token. To make media generation live, connect a real AI worker to the backend webhook and configure the callback secret. To publish on Facebook, complete Meta OAuth/Page authorization and configure the Page ID/token on the server. Do not commit secrets or put them in the mobile app.
+
+The backend JSON store is for local/single-instance use. Use a managed database and add user authentication, rate limits and restricted CORS before public multi-user production deployment.
