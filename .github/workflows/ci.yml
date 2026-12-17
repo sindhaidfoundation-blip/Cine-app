@@ -22,6 +22,11 @@ jobs:
       - name: Check backend syntax
         working-directory: backend
         run: node --check src/server.js
-      - name: Install worker dependencies\n        working-directory: worker\n        run: npm install\n      - name: Check worker syntax\n        working-directory: worker\n        run: node --check src/worker.js\n      - name: Run backend tests
+      - name: Install worker dependencies
+        working-directory: worker
+        run: npm install
+      - name: Check worker syntax
+        working-directory: worker
+        run: node --check src/worker.js\n      - name: Run backend tests
         working-directory: backend
         run: npm test
