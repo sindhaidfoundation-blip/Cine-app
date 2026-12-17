@@ -64,7 +64,7 @@ async function renderProject(project, plan) {
     await writeFile(file,title,'utf8');
     const clip=path.join(work,'clip-'+i+'.mp4');
     const totalSeconds=project.duration==='5–10 min'?300:project.duration==='1–3 min'?120:project.duration==='30–60 sec'?45:90;\n    const duration=Math.min(60,Math.max(6,Number(scene.seconds)||Math.ceil(totalSeconds/scenes.length)));
-    const filter="drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:textfile='"+file+"':fontcolor=white:fontsize=42:line_spacing=14:box=1:boxcolor=black@0.35:boxborderw=28:x=(w-text_w)/2:y=(h-text_h)/2";
+    const font=String(plan.language||project.language||'').toLowerCase().includes('hindi')?'/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf':(String(plan.language||project.language||'').toLowerCase().includes('urdu')||String(plan.language||project.language||'').toLowerCase().includes('arab'))?'/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf':'/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';\n    const filter="drawtext=fontfile="+font+":textfile='"+file+"':fontcolor=white:fontsize=42:line_spacing=14:box=1:boxcolor=black@0.35:boxborderw=28:x=(w-text_w)/2:y=(h-text_h)/2";
     await run('ffmpeg',['-y','-f','lavfi','-i','color=c='+colors[i%colors.length]+':s=1280x720:r=24','-vf',filter,'-t',String(duration),'-an','-c:v','libx264','-pix_fmt','yuv420p',clip],{timeout:120000});
     clips.push(clip);
   }
@@ -79,7 +79,7 @@ async function renderProject(project, plan) {
   try { await run('espeak-ng',['-v',voiceName,'-s','145','-w',voice,narration],{timeout:120000}); }
   catch { await run('espeak-ng',['-v','en','-s','145','-w',voice,narration],{timeout:120000}); }
   const output=path.join(mediaDir,id+'.mp4');
-  await run('ffmpeg',['-y','-i',silent,'-i',voice,'-f','lavfi','-t',String(clips.length*30),'-i','sine=frequency=110:sample_rate=44100','-f','lavfi','-t',String(clips.length*30),'-i','sine=frequency=164.81:sample_rate=44100','-filter_complex','[1:a]volume=1.0[voice];[2:a]volume=0.035[tone1];[3:a]volume=0.025[tone2];[tone1][tone2]amix=inputs=2:duration=longest[bed];[voice][bed]amix=inputs=2:duration=longest[a]','-map','0:v:0','-map','[a]','-c:v','copy','-c:a','aac','-t',String(clips.reduce((n,_,i)=>n+Math.min(60,Math.max(6,Number(scenes[i].seconds)||Math.ceil((project.duration==='5–10 min'?300:project.duration==='1–3 min'?120:project.duration==='30–60 sec'?45:90)/clips.length))),0)),'-movflags','+faststart',output],{timeout:180000});
+  await run('ffmpeg',['-y','-i',silent,'-i',voice,'-f','lavfi','-t',String(targetDuration),'-i','sine=frequency=110:sample_rate=44100','-f','lavfi','-t',String(clips.length*30),'-i','sine=frequency=164.81:sample_rate=44100','-filter_complex','[1:a]volume=1.0[voice];[2:a]volume=0.035[tone1];[3:a]volume=0.025[tone2];[tone1][tone2]amix=inputs=2:duration=longest[bed];[voice][bed]amix=inputs=2:duration=longest[a]','-map','0:v:0','-map','[a]','-c:v','copy','-c:a','aac','-t',String(targetDuration),'-movflags','+faststart',output],{timeout:180000});
   const captionFile=path.join(mediaDir,id+'.srt');
   const duration=Number((await run('ffprobe',['-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',output])).stdout.trim()) || 30;
   await writeFile(captionFile,'1\n'+srtTime(0)+' --> '+srtTime(duration)+'\n'+narration.replace(/\n+/g,' ')+'\n','utf8');
