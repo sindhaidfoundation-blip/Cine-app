@@ -4,9 +4,11 @@ services:
     restart: unless-stopped
     environment:
       PORT: 8080
-      DATA_FILE: /data/projects.json\n      MEDIA_DIR: /media
+      DATA_FILE: /data/projects.json
+      MEDIA_DIR: /media
       APP_ORIGIN: ${APP_ORIGIN:-*}
-      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8080}\n      API_INTERNAL_URL: http://api:8080
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8080}
+      API_INTERNAL_URL: http://api:8080
       AI_PIPELINE_WEBHOOK_URL: http://worker:8090/jobs
       PIPELINE_CALLBACK_SECRET: ${PIPELINE_CALLBACK_SECRET:-change-this-secret}
       ENABLE_FACEBOOK_PUBLISHING: ${ENABLE_FACEBOOK_PUBLISHING:-false}
@@ -17,6 +19,7 @@ services:
       - "${API_PORT:-8080}:8080"
     volumes:
       - cine_projects:/data
+      - cine_media:/media
     depends_on:
       - worker
   worker:
@@ -27,6 +30,11 @@ services:
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       PIPELINE_CALLBACK_SECRET: ${PIPELINE_CALLBACK_SECRET:-change-this-secret}
+      API_INTERNAL_URL: http://api:8080
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8080}
+      MEDIA_DIR: /media
+    volumes:
+      - cine_media:/media
     depends_on:
       - ollama
   ollama:
@@ -38,3 +46,4 @@ services:
 volumes:
   cine_projects:
   ollama_models:
+  cine_media:
