@@ -46,21 +46,27 @@ This repository does not include paid AI generation credits, API credentials, a 
 The backend JSON store is for local/single-instance use. Use a managed database and add user authentication, rate limits and restricted CORS before public multi-user production deployment.
 
 
-## Local-first AI starter (no paid API key)
+## Free local rendering setup
 
-A Docker Compose stack is included for a local development workflow:
-- Node API stores project requests.
-- Local worker uses Ollama with `qwen2.5:3b` to create a script, narration, scene storyboard, original lyric draft and social caption.
-- Worker posts the generated plan back to the API; the Projects tab displays it.
+This repository includes an optional local Docker stack:
+- Ollama + Qwen 2.5 3B create a topic-based script, narration, scene plan, lyric draft and social caption on your own computer.
+- FFmpeg renders a 1280x720 MP4 using animated-by-scene text/title cards, local speech synthesis (espeak-ng), and a generated low-volume tone bed.
+- A subtitle SRT file is created and both files are served by the API under `/media`.
+- Requested durations are mapped to 45 seconds, 2 minutes, 5 minutes, or a 90-second auto default.
 
-Start it with Docker Desktop and a machine with enough RAM:
+### Run locally
+
+Install Docker Desktop, then at the repository root:
 
 ```bash
 cp .env.example .env
+# Edit PUBLIC_API_URL to your computer's LAN address if the phone is on Wi-Fi.
 docker compose up --build -d
 docker compose exec ollama ollama pull qwen2.5:3b
 ```
 
-The first model download can be several GB. Configure the mobile app's `EXPO_PUBLIC_API_URL` to an address reachable from your phone (not localhost when using a physical phone).
+The first model download is several GB and generation can be slow on CPU. Set the Expo app's `EXPO_PUBLIC_API_URL` to the reachable API address and rebuild the app.
 
-**Important:** This local starter generates the written production plan only. It does not yet render video clips, synthesize sung vocals or publish to Facebook automatically. Those steps require a compatible video/audio generation model or hosted provider, GPU/storage capacity, and Meta Page authorization. Facebook publishing remains disabled by default.
+### Honest feature limits
+
+This is a no-paid-API prototype, not a photorealistic text-to-video system. It creates designed title-card scenes, synthetic computer narration and a simple generated tone bed; it does **not** generate cinematic footage or natural sung vocals. Urdu/Hindi text and speech quality depends on installed fonts/voices; unsupported voices fall back to English. The lyric draft is text only. Facebook posting remains off until the owner configures Meta Page credentials and authorizes the Page. Public hosting, HTTPS, secure user accounts and production database setup are still required before real multi-user use.
