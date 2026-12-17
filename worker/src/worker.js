@@ -1,7 +1,7 @@
 import express from 'express';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const run = promisify(execFile);
@@ -29,7 +29,7 @@ async function createPlan(project) {
     'Topic: ' + project.topic, 'Language: ' + project.language,
     'Visual style: ' + project.visualStyle, 'Duration: ' + project.duration,
     'Music: ' + project.musicMode, 'Captions: ' + project.generateCaptions
-  ].join('\\n');
+  ].join('\n');
   const response = await fetch(ollamaUrl + '/api/generate', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ model, prompt, stream: false, format: 'json', options: { temperature: 0.7 } }),
@@ -48,7 +48,6 @@ function srtTime(seconds) {
   const s = String(Math.floor(ms % 60000 / 1000)).padStart(2,'0');
   return h + ':' + m + ':' + s + ',' + String(ms % 1000).padStart(3,'0');
 }
-function escapeFilterText(s) { return String(s || '').replace(/\\/g,'\\\\').replace(/'/g,"\\\\'").replace(/:/g,'\\\\:').replace(/%/g,'\\\\%'); }
 
 async function renderProject(project, plan) {
   await mkdir(mediaDir, { recursive: true });
@@ -70,7 +69,7 @@ async function renderProject(project, plan) {
     clips.push(clip);
   }
   const list=path.join(work,'concat.txt');
-  await writeFile(list,clips.map(f=>"file '"+f.replace(/'/g,"'\\''")+"'").join('\\n'),'utf8');
+  await writeFile(list,clips.map(f=>"file '"+f.replace(/'/g,"'\\''")+"'").join('\n'),'utf8');
   const silent=path.join(work,'silent.mp4');
   await run('ffmpeg',['-y','-f','concat','-safe','0','-i',list,'-c','copy',silent],{timeout:120000});
   const narration=String(plan.narration || scenes.map(s=>s.narration).filter(Boolean).join('. ') || plan.logline || project.topic);
@@ -83,7 +82,7 @@ async function renderProject(project, plan) {
   await run('ffmpeg',['-y','-i',silent,'-i',voice,'-f','lavfi','-i','sine=frequency=110:sample_rate=44100','-filter_complex','[1:a]volume=1.0[voice];[2:a]volume=0.045[music];[voice][music]amix=inputs=2:duration=first[a]','-map','0:v:0','-map','[a]','-c:v','copy','-c:a','aac','-shortest','-movflags','+faststart',output],{timeout:180000});
   const captionFile=path.join(mediaDir,id+'.srt');
   const duration=Number((await run('ffprobe',['-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',output])).stdout.trim()) || 30;
-  await writeFile(captionFile,'1\\n'+srtTime(0)+' --> '+srtTime(duration)+'\\n'+narration.replace(/\\n+/g,' ')+'\\n','utf8');
+  await writeFile(captionFile,'1\n'+srtTime(0)+' --> '+srtTime(duration)+'\n'+narration.replace(/\n+/g,' ')+'\n','utf8');
   return { videoUrl: publicBase+'/media/'+id+'.mp4', captionsUrl: publicBase+'/media/'+id+'.srt', musicUrl: null };
 }
 
