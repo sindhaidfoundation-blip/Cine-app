@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       PORT: 8080
-      DATA_FILE: /data/projects.json
+      DATA_FILE: /data/projects.json\n      MEDIA_DIR: /media
       APP_ORIGIN: ${APP_ORIGIN:-*}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8080}\n      API_INTERNAL_URL: http://api:8080
       AI_PIPELINE_WEBHOOK_URL: http://worker:8090/jobs
