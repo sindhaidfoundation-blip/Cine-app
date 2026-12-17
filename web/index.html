@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#100b20"><meta name="description" content="Cine AI — create video projects from a topic.">
+<link rel="manifest" href="./manifest.webmanifest"><title>Cine AI</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;background:#100b20;color:#f7f3ff}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% 0%,#39205e 0,transparent 42%),#100b20;min-height:100vh}.wrap{max-width:760px;margin:auto;padding:22px 16px 48px}.brand{font-size:13px;letter-spacing:.2em;color:#c9a8ff;font-weight:800}.hero{margin:24px 0}.hero h1{font-size:36px;line-height:1.05;margin:8px 0}.muted{color:#b7acc9;font-size:14px;line-height:1.5}.panel{background:#1b1430;border:1px solid #44315e;border-radius:20px;padding:18px;margin:14px 0;box-shadow:0 16px 50px #0003}label{display:block;font-size:13px;color:#d9c9ef;margin:14px 0 7px}input,select,textarea{width:100%;background:#100b20;border:1px solid #57436e;color:white;border-radius:12px;padding:13px;font:inherit}textarea{min-height:100px;resize:vertical}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.check{display:flex;align-items:center;gap:9px}.check input{width:auto;accent-color:#b77aff}.btn{width:100%;border:0;border-radius:13px;padding:15px;background:linear-gradient(100deg,#8d4de0,#c06cff);font-weight:800;color:white;font-size:16px;margin-top:18px}.btn:disabled{opacity:.55}.status{padding:12px;border-radius:12px;background:#2a2040;color:#e7d7ff;margin-top:12px;white-space:pre-wrap}.project{border-top:1px solid #44315e;padding:14px 0}.project:first-child{border:0}.project strong{display:block}.small{font-size:12px;color:#b7acc9;overflow-wrap:anywhere}a{color:#d5aaff}.hide{display:none}@media(max-width:480px){.grid{grid-template-columns:1fr}.hero h1{font-size:31px}}
+</style></head>
+<body><main class="wrap">
+<div class="brand">CINE AI</div><section class="hero"><h1>Your idea.<br>One video project.</h1><p class="muted">Topic likho, options select karo aur apna video project submit karo. Generation ke liye connected AI backend zaroori hai.</p></section>
+<section class="panel"><h2>Create video</h2>
+<label for="topic">Video topic</label><textarea id="topic" maxlength="2000" placeholder="Misal: Pakistan ki tareekh, ek motivational kahani..."></textarea>
+<div class="grid"><div><label for="language">Language</label><select id="language"><option>Auto choose</option><option>English</option><option>Urdu</option><option>Hindi</option><option>Arabic</option><option>Spanish</option><option>French</option><option>Turkish</option></select></div>
+<div><label for="style">Visual style</label><select id="style"><option>Auto style</option><option>Realistic</option><option>Cinematic</option><option>Documentary</option><option>Animation</option></select></div>
+<div><label for="duration">Duration</label><select id="duration"><option>Auto</option><option>30–60 sec</option><option>1–3 min</option><option>5–10 min</option></select></div>
+<div><label for="music">Music</label><select id="music"><option>Background music</option><option>Full song with lyrics</option><option>Both</option></select></div></div>
+<label class="check"><input id="captions" type="checkbox" checked> Generate captions</label>
+<label class="check"><input id="facebook" type="checkbox"> Publish to Facebook (requires Meta setup)</label>
+<label class="check"><input id="approval" type="checkbox" checked> Require approval before posting</label>
+<button class="btn" id="create">Create project</button><div id="notice" class="status" role="status">Backend URL set karo Settings mein, phir project create karo.</div>
+</section>
+<section class="panel"><h2>My projects</h2><button id="refresh" class="btn" style="margin-top:0">Refresh projects</button><div id="projects" class="muted">Backend connect hone par projects yahan nazar aayenge.</div></section>
+<section class="panel"><h2>Settings</h2><label for="api">Backend API URL</label><input id="api" type="url" placeholder="https://your-api.example.com"><p class="small">Yeh URL tumhare deployed backend ka hona chahiye. Isay isi browser mein save kiya jayega.</p><button class="btn" id="save">Save settings</button><p class="small">Note: GitHub Pages sirf app ka web interface host karta hai. AI video generation ke liye alag backend/worker aur AI model chahiye.</p></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);const clean=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const base=()=>($('api').value||'').trim().replace(/\/$/,'');
+$('api').value=localStorage.getItem('cineApi')||'';
+$('save').onclick=()=>{localStorage.setItem('cineApi',base());$('notice').textContent='Settings saved on this browser.'};
+async function request(path,opts={}){const url=base();if(!url)throw Error('Settings mein backend API URL enter karo.');const r=await fetch(url+path,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||'Request failed ('+r.status+')');return data}
+$('create').onclick=async()=>{const topic=$('topic').value.trim();if(topic.length<3){$('notice').textContent='Topic kam az kam 3 characters ka hona chahiye.';return}const b=$('create');b.disabled=true;$('notice').textContent='Project submit ho raha hai...';try{const p=await request('/api/projects',{method:'POST',body:JSON.stringify({topic,language:$('language').value,visualStyle:$('style').value,duration:$('duration').value,musicMode:$('music').value,generateCaptions:$('captions').checked,publishToFacebook:$('facebook').checked,autoPost:false,requireApproval:$('approval').checked})});$('notice').textContent='Project create ho gaya. Status: '+p.status;await refresh()}catch(e){$('notice').textContent=e.message}finally{b.disabled=false}};
+async function refresh(){try{const items=await request('/api/projects');$('projects').innerHTML=items.length?items.map(p=>'<div class="project"><strong>'+clean(p.title||p.topic)+'</strong><span class="small">Status: '+clean(p.status)+' · '+clean(p.createdAt||'')+'</span>'+(p.videoUrl?'<p><a target="_blank" rel="noopener" href="'+clean(p.videoUrl)+'">Open video</a></p>':'')+(p.captionsUrl?'<a target="_blank" rel="noopener" href="'+clean(p.captionsUrl)+'">Captions</a>':'')+(p.error?'<p class="small">'+clean(p.error)+'</p>':'')+'</div>').join(''):'No projects yet.'}catch(e){$('projects').textContent=e.message}}
+$('refresh').onclick=refresh;
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script></body></html>
