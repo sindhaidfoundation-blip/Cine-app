@@ -3,11 +3,11 @@ import express from 'express';
 import cors from 'cors';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import path from 'node:path';\nimport { fileURLToPath } from 'node:url';
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
-const dataFile = path.resolve(process.cwd(), process.env.DATA_FILE || './data/projects.json');
+const dataFile = path.resolve(process.cwd(), process.env.DATA_FILE || './data/projects.json');\nconst mediaDir = path.resolve(process.env.MEDIA_DIR || './media');\napp.use('/media', express.static(mediaDir, { fallthrough: false, maxAge: '1d' }));
 app.use(cors({ origin: process.env.APP_ORIGIN || '*' }));
 app.use(express.json({ limit: '2mb' }));
 
