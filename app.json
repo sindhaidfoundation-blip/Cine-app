@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Cine AI Creator",
+    "slug": "cine-ai-creator",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#090B12"
+    },
+    "android": {
+      "package": "com.cineai.creator",
+      "adaptiveIcon": {
+        "backgroundColor": "#090B12"
+      }
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.cineai.creator"
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}
