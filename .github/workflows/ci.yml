@@ -27,6 +27,7 @@ jobs:
         run: npm install
       - name: Check worker syntax
         working-directory: worker
-        run: node --check src/worker.js\n      - name: Run backend tests
+        run: node --check src/worker.js
+      - name: Run backend tests
         working-directory: backend
         run: npm test
