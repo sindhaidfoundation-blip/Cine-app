@@ -3,6 +3,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY src ./src
+RUN mkdir -p /media
 ENV NODE_ENV=production
+VOLUME ["/media"]
 EXPOSE 8080
 CMD ["npm","start"]
