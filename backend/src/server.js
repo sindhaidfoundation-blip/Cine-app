@@ -139,12 +139,12 @@ app.post('/api/projects/:id/publish', async (req, res, next) => {
 app.post('/api/internal/projects/:id/result', async (req, res, next) => {
   try {
     if (!authMatches(bearer(req), process.env.PIPELINE_CALLBACK_SECRET)) return res.status(401).json({ error: 'Unauthorized callback.' });
-    const { status, videoUrl, musicUrl, captionsUrl, postCaption, error } = req.body || {};
+    const { status, videoUrl, musicUrl, captionsUrl, postCaption, script, error } = req.body || {};
     if (videoUrl && !/^https:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'videoUrl must use HTTPS.' });
     let p = await updateProject(req.params.id, {
       status: status || (videoUrl ? 'ready_for_review' : 'processing'),
       ...(videoUrl ? { videoUrl } : {}), ...(musicUrl ? { musicUrl } : {}),
-      ...(captionsUrl ? { captionsUrl } : {}), ...(postCaption ? { postCaption } : {}),
+      ...(captionsUrl ? { captionsUrl } : {}), ...(postCaption ? { postCaption } : {}), ...(script ? { script } : {}),
       ...(error ? { error: String(error).slice(0, 500) } : {})
     });
     if (!p) return res.status(404).json({ error: 'Project not found.' });
