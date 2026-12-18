@@ -1,6 +1,6 @@
-# Cine AI Creator
+# Super AI Agent
 
-Cine AI Creator is an Expo / React Native creative studio with a Node.js API and background media worker. It combines local Ollama script/storyboard planning with hosted media generation:
+Super AI Agent is an Expo / React Native creative studio with a Node.js API and background media worker. It combines local Ollama script/storyboard planning with hosted media generation:
 
 - **Realistic video clips:** fal.ai model adapter, configured by default for Google's Veo 3.1 text-to-video endpoint. Each storyboard scene is generated as an actual MP4 clip and assembled with FFmpeg.
 - **Original music and songs:** ElevenLabs Music API creates instrumental scores or original vocal-song generations guided by the script's original lyrics and music direction.
@@ -113,3 +113,8 @@ The current worker requires all three media settings (`FAL_KEY`, `ELEVENLABS_API
 ## CI and testing
 
 GitHub Actions runs Expo configuration validation, Node syntax checks and backend tests. CI does not call paid fal.ai or ElevenLabs endpoints and cannot prove real generation works. Before public launch, run one short paid end-to-end test per provider, inspect output quality, validate media duration and audio sync, and verify current provider costs and terms.
+
+
+## Commercial resale readiness (honest status)
+
+The mobile app is branded as **Super AI Agent**. This repository is not yet ready for public resale or production customer accounts. Before accepting customers or payments, implement and independently test: (1) authentication and per-customer project ownership, (2) a production database and private media storage, (3) rate limits, abuse controls and secure account recovery, (4) customer billing/credits and clear provider-cost disclosure, (5) privacy policy, terms, deletion/export workflow and support contact, (6) production monitoring, backups and incident response, and (7) Android release signing, store listing and end-to-end video-rendering tests. The current media pipeline depends on paid fal.ai and ElevenLabs services; do not advertise unlimited free AI video generation. No customer data or payment flow should be enabled until the security work is complete.
