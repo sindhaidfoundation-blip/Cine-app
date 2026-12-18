@@ -1,117 +1,115 @@
 # Cine AI Creator
 
-Cine AI Creator is an Expo / React Native app with a Node.js API and an optional local AI worker. It accepts a topic, creates a script/storyboard with a local language model, renders simple scene cards with synthetic narration, and returns an MP4 plus an SRT caption file.
+Cine AI Creator is an Expo / React Native creative studio with a Node.js API and background media worker. It combines local Ollama script/storyboard planning with hosted media generation:
 
-> **Honest capability note:** the included free/local pipeline is a prototype renderer, not a photorealistic text-to-video generator. It does not create natural sung vocals. The Premium AI provider, paid credits/subscriptions, user accounts, payment checkout and production database are **not implemented** in this repository. Do not advertise those as available until a provider, payment account and secure production services have been integrated and tested.
+- **Realistic video clips:** fal.ai model adapter, configured by default for Google's Veo 3.1 text-to-video endpoint. Each storyboard scene is generated as an actual MP4 clip and assembled with FFmpeg.
+- **Original music and songs:** ElevenLabs Music API creates instrumental scores or original vocal-song generations guided by the script's original lyrics and music direction.
+- **Natural AI narration:** ElevenLabs multilingual text-to-speech, with a configurable voice ID and voice model.
+- **Captions:** scene-level SRT captions.
+- **AI assistant:** OpenAI, Anthropic Claude and local Ollama chat, writing, coding and research modes.
+- **Projects:** local JSON project storage, review flow and optional manually configured Facebook Page publishing.
+
+## Important provider and billing requirements
+
+Media generation is not a free local feature. You must create and fund accounts with fal.ai and ElevenLabs, then configure their server-side API credentials. The default Veo 3.1 endpoint is billed by generated video second; fal's published pricing is currently about **$0.20 per second for 720p/1080p without generated audio** (verify current pricing before use). A multi-scene video can therefore cost real money. ElevenLabs music and speech are also subject to your plan/credits. No generation can be run from this repository until valid keys, a voice ID, billing and provider permissions are configured.
+
+This integration does not grant API access, purchase credits, guarantee generation, or deploy the service. Provider safety filters, account limits, model availability, output duration and costs apply. The default Veo model produces short clips (up to about 8 seconds per clip); longer productions require multiple clips and substantial additional spend. Generated videos carry provider/model provenance and may include provider watermarking.
 
 ## Repository map
 
-- `App.js` — Expo mobile app: create a project, choose language/style/duration/music, view project status and approve/publish a finished video.
+- `App.js` — Expo mobile app.
 - `backend/src/server.js` — REST API and project store.
-- `worker/src/worker.js` — Ollama script generation, FFmpeg scene-card rendering, speech synthesis and SRT generation.
-- `docker-compose.yml` — local API + worker + Ollama stack.
-- `.env.example` — root Docker Compose configuration template.
-- `backend/.env.example` — standalone API configuration template.
+- `worker/src/worker.js` — Ollama planning, fal video jobs, ElevenLabs music/voice, FFmpeg assembly and captions.
+- `docker-compose.yml` — API + worker + Ollama stack.
+- `.env.example` — local Docker Compose environment template.
 
-## Quick start: free local pipeline
+## Quick start
 
-Requirements: Node.js 20+, Docker Desktop with Compose, and enough RAM/disk for the Ollama model (the first model download is several GB).
+Requirements: Node.js 20+, Docker Desktop with Compose, Expo tooling, and provider accounts with active API access.
 
-1. Clone this repository and copy the environment template:
+1. Clone the repository and copy the environment template:
 
    ```bash
    cp .env.example .env
    ```
 
-2. Edit `.env`. Set `PUBLIC_API_URL` to an address reachable from your phone, for example `http://192.168.1.20:8080` (use your computer's LAN IP, not `localhost`, when using Expo Go on another device). Generate a unique callback secret:
+2. Configure at minimum:
+   - `PIPELINE_CALLBACK_SECRET`: replace with a long random secret.
+   - `PUBLIC_API_URL`: public HTTPS API URL (or LAN URL for local Expo testing).
+   - `FAL_KEY`: fal.ai API key with model request submit/read permissions.
+   - `ELEVENLABS_API_KEY`: ElevenLabs API key with Music and Text-to-Speech access.
+   - `ELEVENLABS_VOICE_ID`: a voice ID available to your ElevenLabs account.
 
-   ```bash
-   # Example only; generate your own random secret and keep it private.
-   openssl rand -hex 32
-   ```
+   Optional model settings: `FAL_VIDEO_MODEL` (default `fal-ai/veo3.1`), `FAL_VIDEO_RESOLUTION` (default `720p`), `ELEVENLABS_TTS_MODEL` (default `eleven_multilingual_v2`), `ELEVENLABS_MUSIC_MODEL` (default `music_v2_5`) and `ELEVENLABS_MUSIC_LENGTH_MS` (default 90000; maximum 600000).
 
-   Put the generated value in `PIPELINE_CALLBACK_SECRET`.
-
-3. Start the API, worker and Ollama:
+3. Start services:
 
    ```bash
    docker compose up --build -d
-   docker compose exec ollama ollama pull qwen2.5:3b
    ```
 
-4. Check the API and worker:
+   The worker automatically waits for Ollama and downloads the configured local model if missing. It does not need a manual model pull.
+
+4. Check health:
 
    ```bash
    curl http://localhost:8080/health
    curl http://localhost:8090/health
    ```
 
-5. Install the mobile dependencies and run Expo:
+   Worker health reports whether fal video, ElevenLabs music and advanced voice credentials are present. It does not validate account balance or run a paid generation.
+
+5. Install mobile dependencies and start Expo:
 
    ```bash
    npm install
    EXPO_PUBLIC_API_URL=http://YOUR-LAN-IP:8080 npx expo start
    ```
 
-   Replace `YOUR-LAN-IP` with the computer's LAN address. For a distributable build, configure `EXPO_PUBLIC_API_URL` in the EAS build environment and run an EAS build from a connected Expo project.
+   Use your computer's LAN IP when testing on a phone. For production, set the Expo build environment to your HTTPS API URL.
 
-6. Open the app, create a topic and check the Projects tab. The first AI model run can take several minutes, especially on CPU.
+6. Create a project in the app and follow its status in Projects. The first script generation and media jobs may take several minutes. Each generated video scene is a paid provider request.
 
-To stop the stack: `docker compose down`. To also remove downloaded models and generated project/media data: `docker compose down -v` (this permanently deletes those Docker volumes).
-
-## Standalone backend
-
-For API-only development:
-
-```bash
-cd backend
-cp .env.example .env
-npm install
-npm run dev
-```
-
-The API health endpoint is `http://localhost:8080/health`. The standalone API does not start the worker; configure `AI_PIPELINE_WEBHOOK_URL` to point to a running worker if you want asynchronous generation.
+To stop services: `docker compose down`. To also delete generated media, project data and Ollama models: `docker compose down -v`.
 
 ## AI assistant setup
 
-The mobile Chat tab now supports general chat, writing and coding modes, plus a web-research action. The backend routes chat to OpenAI, Anthropic Claude or local Ollama. Add provider keys from `backend/.env.example` to your backend deployment only; never put secrets in `EXPO_PUBLIC_` variables. Set `DEFAULT_AI_PROVIDER` to `ollama`, `openai` or `anthropic`. OpenAI and Claude need their own API keys and account billing. Web research needs a Tavily API key. Provider selection does not include free paid-model access or a subscription system. Chat is not yet authenticated or stored per-user; keep this service private until authentication, rate limits and user isolation are implemented.
+The Chat tab supports general chat, writing, coding and web research. Configure `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and/or `TAVILY_API_KEY` in the API environment as needed. Local Ollama is the default assistant provider. Never put provider keys in `EXPO_PUBLIC_*` variables or commit secrets.
 
-## Current feature status
+## Media generation behavior
+
+1. Ollama creates the script, scene prompts, narration text, original lyrics and music direction.
+2. Each scene prompt is sent to the configured fal text-to-video model through fal's asynchronous queue API. The worker polls until the job completes and downloads the resulting MP4.
+3. FFmpeg concatenates generated clips into a single video.
+4. ElevenLabs generates multilingual narration from the script and original music / song audio from the music direction and lyrics.
+5. FFmpeg mixes narration and music into the final MP4; the app exposes the final video, soundtrack/song and SRT captions.
+
+The current worker requires all three media settings (`FAL_KEY`, `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`) before accepting a project job. It fails clearly rather than silently substituting animated title cards, synthetic beeps or low-quality system speech. The soundtrack file is separately accessible from the project card.
+
+## Feature and production status
 
 | Feature | Status |
 |---|---|
-| Mobile topic/configuration UI | Implemented |
-| Project creation and local JSON persistence | Implemented for local/single-instance use |
-| Local Ollama script/storyboard generation | Implemented; model download required |
-| FFmpeg title-card scene video and synthetic speech | Implemented; not cinematic footage |
-| SRT subtitle file | Implemented; one narration cue in current renderer |
-| Real AI video clips / premium provider | Not integrated |
-| Natural singing / generated soundtrack | Not integrated; current worker uses a simple tone bed |
-| User registration, login and per-user isolation | Not implemented |
-| Credits, subscriptions and payment processing | Not implemented |
-| Meta OAuth / user Page connection | Not implemented; server currently accepts a manually configured Page token |
-| Public production deployment and managed database | Not configured |
-
-## Hybrid Free + Premium roadmap
-
-- **Free tier:** keep the local Ollama + FFmpeg pipeline, with sensible queue and usage limits.
-- **Premium tier:** integrate a selected text-to-video and speech/music provider behind a server-side adapter; store provider credentials only as server secrets.
-- **Credits and payments:** add authenticated users, a transactional credit ledger, payment-provider checkout/webhooks and idempotent usage deductions before enabling paid generations.
-- **Production data:** migrate the JSON store to PostgreSQL (or another managed database), add user authentication/authorization, per-user project ownership, rate limits, private media storage and background job retries.
-- **Publishing:** implement Meta OAuth and per-user Page authorization before offering public Facebook publishing.
-
-These are engineering requirements, not features currently available. No payment, premium provider, hosting or Meta account is created automatically by this repository.
+| Real AI-generated video clips | Provider integration implemented; requires fal account/key, credits and live end-to-end validation |
+| Original instrumental music / vocal song | ElevenLabs Music integration implemented; requires account/credits and live validation |
+| Natural multilingual narration | ElevenLabs TTS integration implemented; requires voice ID/account and live validation |
+| Scene-level SRT captions | Implemented |
+| Local script and storyboard planning | Implemented with Ollama |
+| AI chat / writing / coding / research | Implemented with provider configuration |
+| User registration and per-user project isolation | Not implemented |
+| Credits, subscription plans and payment checkout | Not implemented |
+| Production database and private object storage | Not implemented |
+| Meta OAuth and per-user Facebook Page connection | Not implemented; current publishing uses a manually configured Page token |
 
 ## Security and deployment warnings
 
-- The current project API has no user authentication or per-user authorization. Treat it as a local development service only; do not expose it to the public internet.
-- The JSON project store is not safe for concurrent multi-instance production use.
-- Configure a long random `PIPELINE_CALLBACK_SECRET`; never use the sample value.
-- Keep `META_PAGE_ACCESS_TOKEN`, provider API keys and all other secrets on the server. Never add them to Expo public environment variables or commit them.
-- Set `APP_ORIGIN` to the exact trusted origin(s) in production; do not leave wildcard CORS.
-- Use HTTPS, managed database, private object storage, backups, request limits, monitoring and authentication before inviting public users.
-- Facebook publishing stays disabled unless `ENABLE_FACEBOOK_PUBLISHING=true` and a valid Page ID/token are configured. This is not a substitute for a proper Meta OAuth flow.
+- The current project API has no user authentication or per-user authorization. Do not expose it publicly until authentication, ownership checks and rate limits are implemented.
+- The JSON project store is intended for local/single-instance use, not concurrent production workloads.
+- Use a long random `PIPELINE_CALLBACK_SECRET`; never use the sample value.
+- Keep `FAL_KEY`, `ELEVENLABS_API_KEY`, `META_PAGE_ACCESS_TOKEN` and all provider credentials server-side.
+- Configure exact trusted origins in `APP_ORIGIN`, use HTTPS, managed database, private media storage, backups, monitoring and request limits.
+- Facebook publishing stays disabled unless explicitly enabled with valid server credentials. A manual Page token is not a substitute for Meta OAuth.
 
-## CI
+## CI and testing
 
-GitHub Actions runs Expo config validation, Node syntax checks and backend tests on pushes and pull requests to `main`.
+GitHub Actions runs Expo configuration validation, Node syntax checks and backend tests. CI does not call paid fal.ai or ElevenLabs endpoints and cannot prove real generation works. Before public launch, run one short paid end-to-end test per provider, inspect output quality, validate media duration and audio sync, and verify current provider costs and terms.
