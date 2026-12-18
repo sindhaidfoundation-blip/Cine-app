@@ -1,4 +1,4 @@
-name = "super-ai-agent-api"
+name = "cine-app"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
@@ -6,5 +6,3 @@ compatibility_date = "2026-12-01"
 DEFAULT_AI_PROVIDER = "gemini"
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 APP_ORIGIN = "*"
-cloudflare-worker/wrangler.toml
-name = 'cine-app
