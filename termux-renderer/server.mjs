@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile, createReadStream } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { mkdir, writeFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -81,7 +82,7 @@ const server=http.createServer(async(req,res)=>{
     if(!/^[a-f0-9-]+\.mp4$/i.test(name)) return send(res,400,{error:'Invalid media name.'});
     const file=path.join(mediaDir,name);
     if(!existsSync(file)) return send(res,404,{error:'Video not found.'});
-    res.writeHead(200,{'content-type':'video/mp4','content-length':String((await import('node:fs/promises')).stat? (await (await import('node:fs/promises')).stat(file)).size : 0),'access-control-allow-origin':'*'});
+    res.writeHead(200,{'content-type':'video/mp4','content-length':String((await stat(file)).size),'access-control-allow-origin':'*'});
     return createReadStream(file).pipe(res);
   }
   return send(res,404,{error:'Not found.'});
