@@ -1,0 +1,11 @@
+{
+  "name": "super-ai-agent-api",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.134.0"
+  }
+}
