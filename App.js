@@ -27,6 +27,7 @@ function StatusPill({ status }) {
 
 export default function App() {
   const [topic,setTopic]=useState('');
+  const [videoType,setVideoType]=useState('animated');
   const [language,setLanguage]=useState('Auto choose');
   const [visual,setVisual]=useState('Auto style');
   const [duration,setDuration]=useState('Auto');
@@ -64,18 +65,23 @@ export default function App() {
 
   async function createProject(){
     if(topic.trim().length<3){Alert.alert('Topic required','Kam az kam 3 characters ka topic likhein.');return;}
-    if(!API_URL){Alert.alert('Backend setup required','Pehle backend deploy karke EXPO_PUBLIC_API_URL configure karein. Setup instructions GitHub README mein hain.');return;}
+    if(videoType==='real'){
+      Alert.alert('Real AI video needs a GPU','Free on-device animated videos are available through Termux. Photorealistic text-to-video needs a compatible online GPU service; your current free Cloudflare Worker does not provide one, so this option is not enabled and will not charge you.');
+      return;
+    }
     setLoading(true);
     try{
-      const r=await fetch(API_URL+'/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)});
-      const data=await r.json();
-      if(!r.ok)throw new Error(data.error||'Project create nahi ho saka.');
-      setProjects(old=>[data,...old.filter(p=>p.id!==data.id)]);
+      const r=await fetch('http://127.0.0.1:8091/api/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:topic.trim(),language,visualStyle:visual})});
+      const data=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(data.error||'Local renderer failed.');
       setTopic('');
-      setTab('Projects');
-      Alert.alert('Project created','Request save ho gayi. AI worker connect hone par rendering start hogi.');
-    }catch(e){Alert.alert('Error',e.message);}
-    finally{setLoading(false);}
+      Alert.alert('Animated video ready','15-second MP4 created on this phone. '+(data.narration?'English narration included.':'Install espeak-ng in Termux for narration.'),[
+        {text:'Open MP4',onPress:()=>Linking.openURL(data.videoUrl)},
+        {text:'Later',style:'cancel'}
+      ]);
+    }catch(e){
+      Alert.alert('Free renderer not running','Termux mein renderer start karein.\n\ncd ~/Cine-app/termux-renderer\nnode server.mjs\n\nDetails: '+(e.message||'Connection failed.'));
+    }finally{setLoading(false);}
   }
 
   async function projectAction(id, action){
@@ -125,6 +131,7 @@ const onRefresh=async()=>{setRefreshing(true);await loadProjects();setRefreshing
       <Pressable onPress={()=>setChatMessages([])} style={{alignSelf:'center',padding:10}}><Text style={s.link}>Clear conversation</Text></Pressable>
     </View>:tab==='Create'?<ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
       <LinearGradient colors={['#241B49','#11182B','#10131D']} style={s.hero}><View style={s.heroPill}><Ionicons name="sparkles" color="#C4B5FD" size={13}/><Text style={s.heroPillText}>AI VIDEO + MUSIC STUDIO</Text></View><Text style={s.heroTitle}>One topic.{ '\n' }A whole production.</Text><Text style={s.heroSub}>Describe your idea. Super AI Agent plans the video, soundtrack, lyrics and captions.</Text><View style={s.heroOrb}/></LinearGradient>
+      <Section title="Video type" subtitle="Choose free animated motion graphics or real AI footage."><View style={s.chips}><Chip label="Free animated MP4" active={videoType==='animated'} onPress={()=>setVideoType('animated')}/><Chip label="Real AI video" active={videoType==='real'} onPress={()=>setVideoType('real')}/></View><Text style={s.hint}>{videoType==='animated'?'Runs locally on this Android phone using Termux + FFmpeg.':'Requires a compatible GPU service; not available on the current free backend.'}</Text></Section>
       <Section title="What should we create?" subtitle="Start with just one topic or idea."><TextInput value={topic} onChangeText={setTopic} placeholder="e.g. The lost city beneath the ocean..." placeholderTextColor="#74788A" multiline style={s.topicInput}/><Text style={s.hint}>Be as brief or detailed as you like.</Text></Section>
       <Section title="Language" subtitle="Auto choose lets AI match the topic."><View style={s.chips}>{languages.map(x=><Chip key={x} label={x} active={language===x} onPress={()=>setLanguage(x)}/>)}</View></Section>
       <Section title="Visual direction"><View style={s.chips}>{visualStyles.map(x=><Chip key={x} label={x} active={visual===x} onPress={()=>setVisual(x)}/>)}</View></Section>
@@ -136,7 +143,7 @@ const onRefresh=async()=>{setRefreshing(true);await loadProjects();setRefreshing
         {facebook?<><View style={s.settingRow}><View style={{flex:1}}><Text style={s.settingTitle}>Automatic publishing</Text><Text style={s.settingDesc}>Publish when the video is ready</Text></View><Switch value={autoPost} onValueChange={v=>{setAutoPost(v);setApproval(!v);}} trackColor={{true:'#7C3AED',false:'#383B49'}} thumbColor="#fff"/></View><View style={s.settingRow}><View style={{flex:1}}><Text style={s.settingTitle}>Approval before posting</Text><Text style={s.settingDesc}>Review the finished video first</Text></View><Switch value={approval} onValueChange={v=>{setApproval(v);setAutoPost(!v);}} trackColor={{true:'#7C3AED',false:'#383B49'}} thumbColor="#fff"/></View></>:null}
       </Section>
       <PrimaryButton title="Create my video" onPress={createProject} loading={loading} disabled={topic.trim().length<3}/>
-      <Text style={s.footerNote}>Video generation is not available until a rendering service is configured. This build does not provide free, on-device AI video generation.</Text>
+      <Text style={s.footerNote}>Free animated MP4 rendering runs on this phone through Termux. Keep the Termux renderer running on port 8091. Real AI footage requires an online GPU service and is not included in the free setup.</Text>
     </ScrollView>:tab==='Projects'?<ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#C4B5FD"/>}>
       <View style={s.projectHeading}><View><Text style={s.pageTitle}>Your projects</Text><Text style={s.muted}>Pull down to refresh project status.</Text></View><Pressable onPress={loadProjects} style={s.refreshBtn}><Ionicons name="refresh" size={18} color="#D9CCFF"/></Pressable></View>
       {apiError?<View style={s.warning}><Ionicons name="cloud-offline-outline" size={18} color="#FBBF24"/><Text style={s.warningText}>{apiError}</Text></View>:null}

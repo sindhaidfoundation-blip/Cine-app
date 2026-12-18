@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.superaiagent.creator",
+      "usesCleartextTraffic": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#090B12"
