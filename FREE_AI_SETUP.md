@@ -19,5 +19,7 @@ The Gemini API has account/project eligibility and rate limits. A no-cost tier i
 - Do not commit a real API key to GitHub, put it in `.env.example`, or embed it in the Android app.
 - The Android app needs `EXPO_PUBLIC_API_URL` set to the public HTTPS URL of the deployed backend at build time.
 - The backend in this repository is not deployed by these source changes. A working APK alone will not provide cloud AI until the backend is hosted and configured.
-- The current JSON-file project store is suitable only for limited testing; use a persistent database and add user authentication, request limits, and abuse protection before public production deployment.
+- Basic in-memory throttling is enabled on chat and research: 10 requests per IP per 10 minutes. It resets when the server restarts and is not a security boundary; shared networks may share the same limit.
+- There is still no user login or per-user project access control. Anyone who discovers the public API URL can call its endpoints, subject only to the basic AI throttle. Deploy only for your own testing; do not publish the app or use it for customers until proper authentication, authorization, persistent storage, and stronger abuse protection are added.
+- The JSON-file project store is suitable only for limited testing. Render's free service filesystem is ephemeral, so project data can disappear on restart/redeploy.
 - AI video, music, and narration still require their separate rendering services and credentials. Gemini chat does not enable those media-generation services.
