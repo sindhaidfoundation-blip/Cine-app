@@ -4,13 +4,14 @@ import { createReadStream } from 'node:fs';
 import { mkdir, writeFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8091);
-const root = path.dirname(new URL(import.meta.url).pathname);
+const root = path.dirname(fileURLToPath(import.meta.url));
 const mediaDir = path.join(root, 'media');
 const fontFile = '/system/fonts/Roboto-Regular.ttf';
 
@@ -66,7 +67,7 @@ async function render(topic) {
   return { id, videoUrl:'http://127.0.0.1:'+port+'/media/'+id+'.mp4', durationSeconds:15, format:'mp4', mode:'animated-motion-graphics', narration:hasVoice, note:'Free animated motion-graphics video. This is not photorealistic AI-generated footage.' };
 }
 const server=http.createServer(async(req,res)=>{
-  if(req.method==='OPTIONS') return send(res,204,{});
+  if(req.method==='OPTIONS') { res.writeHead(204,{'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'Content-Type'}); return res.end(); }
   const url=new URL(req.url,'http://127.0.0.1');
   if(req.method==='GET'&&url.pathname==='/health') return send(res,200,{ok:true,service:'super-ai-agent-termux-renderer',ffmpeg:true,realAiVideo:false,animatedVideo:true});
   if(req.method==='POST'&&url.pathname==='/api/render') {
