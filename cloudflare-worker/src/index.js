@@ -67,6 +67,45 @@ async function chat(request, env) {
   return json({ provider: "gemini", text, model }, 200, env.APP_ORIGIN || "*");
 }
 
+async function generateMusic(request, env) {
+  const origin = env.APP_ORIGIN || "*";
+  if (!limited(request)) return json({ error: "Too many music requests. Please wait before trying again." }, 429, origin);
+  if (!env.MUSICGPT_API_KEY) return json({ error: "AI songs are not configured yet. Add MUSICGPT_API_KEY as a Cloudflare Worker secret first." }, 503, origin);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400, origin); }
+  const prompt = typeof body?.prompt === "string" ? body.prompt.trim().slice(0, 300) : "";
+  const lyrics = typeof body?.lyrics === "string" ? body.lyrics.trim().slice(0, 3000) : "";
+  if (prompt.length < 3 && !lyrics) return json({ error: "Enter a song prompt or lyrics." }, 400, origin);
+  const allowedGenres = ["Pop","Cinematic","Qawwali","Nasheed","Hip-hop","Lo-fi","Rock","Folk","Classical"];
+  const allowedLanguages = ["Urdu","Hindi","English","Arabic"];
+  const genre = allowedGenres.includes(body.music_style) ? body.music_style : "Pop";
+  const language = allowedLanguages.includes(body.language) ? body.language : "English";
+  const gender = body.gender === "male" ? "male" : "female";
+  const instrumental = body.make_instrumental === true;
+  const musicPrompt = [prompt, "Language: " + language + ".", "Genre: " + genre + "."].filter(Boolean).join(" ");
+  const payload = {
+    prompt: musicPrompt,
+    music_style: genre,
+    lyrics,
+    make_instrumental: instrumental,
+    vocal_only: false,
+    gender,
+    model: env.MUSICGPT_MODEL || "v7-pro",
+    generate_album_cover: false
+  };
+  const upstream = await fetch("https://api.musicgpt.com/api/public/v2/MusicAI", {
+    method: "POST",
+    headers: { "Authorization": env.MUSICGPT_API_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const data = await upstream.json().catch(() => ({}));
+  if (!upstream.ok || data.success === false) {
+    const message = typeof data.message === "string" ? data.message : "Music provider rejected the request (" + upstream.status + ").";
+    return json({ error: message.slice(0, 500) }, upstream.status === 402 ? 402 : 502, origin);
+  }
+  return json({ success: true, task_id: data.task_id || null, eta: data.eta || null, message: data.message || "Song request queued." }, 202, origin);
+}
+
 async function research(request, env) {
   if (!limited(request)) return json({ error: "Too many AI requests from this network. Please wait and try again." }, 429, env.APP_ORIGIN || "*");
   let body;
@@ -99,12 +138,14 @@ export default {
     if (url.pathname === "/api/ai/models" && request.method === "GET") {
       return json({ providers: [
         { id: "gemini", name: "Gemini (free tier)", available: Boolean(env.GEMINI_API_KEY), model: env.GEMINI_MODEL || "gemini-3.5-flash-lite" },
+        { id: "musicgpt", name: "MusicGPT (optional paid API)", available: Boolean(env.MUSICGPT_API_KEY), model: env.MUSICGPT_MODEL || "v7-pro" },
         { id: "openai", name: "OpenAI", available: false, model: "gpt-4.1-mini" },
         { id: "anthropic", name: "Claude", available: false, model: "claude-sonnet" },
         { id: "ollama", name: "Local AI", available: false, model: "qwen2.5:3b" }
       ]}, 200, origin);
     }
     if (url.pathname === "/api/ai/chat" && request.method === "POST") return chat(request, env);
+    if (url.pathname === "/api/music/generate" && request.method === "POST") return generateMusic(request, env);
     if (url.pathname === "/api/ai/research" && request.method === "POST") return research(request, env);
     if (url.pathname === "/api/projects" && request.method === "GET") return json([], 200, origin);
     if (url.pathname === "/api/projects" && request.method === "POST") {
