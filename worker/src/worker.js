@@ -65,7 +65,7 @@ async function createPlan(project) {
     'For each visual write a photorealistic, cinematic text-to-video prompt with subject, action, setting, lighting, camera movement, lens and mood. Maintain character and location continuity across scenes.',
     'Write genuinely original lyrics when a full song is requested; do not imitate any living artist or existing song.',
     'Topic: ' + project.topic, 'Language: ' + project.language, 'Visual style: ' + project.visualStyle,
-    'Duration: ' + project.duration, 'Music: ' + project.musicMode, 'Captions: ' + project.generateCaptions
+    'Requested runtime: ' + targetDurationForProject(project) + ' seconds. Write enough narration for approximately 130 spoken words per minute.', 'Duration: ' + project.duration, 'Music: ' + project.musicMode, 'Captions: ' + project.generateCaptions
   ].join('\n');
   const response = await fetch(ollamaUrl + '/api/generate', {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -77,6 +77,12 @@ async function createPlan(project) {
   try { return JSON.parse(data.response); } catch { throw new Error('The local language model returned invalid JSON.'); }
 }
 
+function targetDurationForProject(project) {
+  if (project.duration === '5–10 min') return 300;
+  if (project.duration === '1–3 min') return 120;
+  if (project.duration === '30–60 sec') return 45;
+  return 90;
+}
 function srtTime(seconds) {
   const ms = Math.max(0, Math.round(seconds * 1000));
   const h = String(Math.floor(ms / 3600000)).padStart(2, '0');
@@ -153,7 +159,7 @@ async function elevenLabsMusic(project, plan, destination) {
     fullSong ? 'Use these original lyrics, preserving the language and words as closely as possible: ' + (plan.songLyrics || '') : 'No vocals, instrumental only.',
     'Do not imitate any known artist, band, track, melody or copyrighted recording.'
   ].join('\n');
-  const duration = Math.min(600000, Math.max(30000, Number(process.env.ELEVENLABS_MUSIC_LENGTH_MS || 90000)));
+  const duration = Math.min(600000, Math.max(30000, Number(process.env.ELEVENLABS_MUSIC_LENGTH_MS || targetDurationForProject(project) * 1000)));
   const response = await fetch('https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128', {
     method: 'POST', headers: { 'xi-api-key': elevenKey, 'content-type': 'application/json' },
     body: JSON.stringify({ prompt, music_length_ms: duration, model_id: musicModel }),
@@ -174,23 +180,27 @@ async function renderProject(project, plan) {
   const scenes = Array.isArray(plan.scenes) && plan.scenes.length ? plan.scenes.slice(0, 10) : [{ scene: 1, visual: plan.logline, narration: plan.narration }];
   const clips = [];
   const captions = [];
+  const targetDuration = targetDurationForProject(project);
+  const clipCount = Math.ceil(targetDuration / 8);
   let cursor = 0;
-  for (let i = 0; i < scenes.length; i++) {
-    const scene = scenes[i];
-    const prompt = String(scene.visual || scene.narration || project.topic).slice(0, 1800) +
+  for (let i = 0; i < clipCount; i++) {
+    const scene = scenes[Math.floor(i * scenes.length / clipCount)];
+    const shotTypes = ['wide establishing shot', 'medium tracking shot', 'close-up detail shot', 'low-angle moving shot', 'aerial cinematic shot'];
+    const prompt = String(scene.visual || scene.narration || project.topic).slice(0, 1500) +
+      '. Camera direction: ' + shotTypes[i % shotTypes.length] + '. Shot variation ' + (i + 1) +
       '. Photorealistic live-action cinematic footage, coherent physical motion, realistic materials and lighting, professional camera movement. No text, no subtitles, no logos.';
     const clip = path.join(work, 'scene-' + i + '.mp4');
     await falVideo(prompt, clip);
     clips.push(clip);
     const duration = Number((await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', clip])).stdout.trim()) || 8;
     const line = String(scene.narration || '').trim();
-    if (line && project.generateCaptions) captions.push({ start: cursor, end: cursor + duration, text: line });
+    if (line && project.generateCaptions) captions.push({ start: cursor, end: Math.min(targetDuration, cursor + duration), text: line });
     cursor += duration;
   }
   const list = path.join(work, 'concat.txt');
   await writeFile(list, clips.map(file => "file '" + file.replace(/'/g, "'\\''") + "'").join('\n'), 'utf8');
   const silent = path.join(work, 'video-only.mp4');
-  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-an', silent], { timeout: 300000 });
+  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-an', '-t', String(targetDuration), silent], { timeout: 300000 });
   const narration = String(plan.narration || scenes.map(s => s.narration).filter(Boolean).join('. ') || plan.logline || project.topic);
   const voice = path.join(work, 'narration.mp3');
   await elevenLabsSpeech(narration, voice);
@@ -204,7 +214,7 @@ async function renderProject(project, plan) {
   const filter = hasMusic
     ? '[1:a]volume=1.0[voice];[2:a]volume=0.22[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2[a]'
     : '[1:a]volume=1.0[a]';
-  args.push('-filter_complex', filter, '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-shortest', '-movflags', '+faststart', output);
+  args.push('-filter_complex', filter, '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-t', String(targetDuration), '-movflags', '+faststart', output);
   await run('ffmpeg', args, { timeout: 300000 });
   const captionsFile = path.join(mediaDir, id + '.srt');
   if (project.generateCaptions) {
@@ -215,7 +225,7 @@ async function renderProject(project, plan) {
     videoUrl: publicBase + '/media/' + id + '.mp4',
     ...(project.generateCaptions ? { captionsUrl: publicBase + '/media/' + id + '.srt' } : {}),
     ...(hasMusic ? { musicUrl: publicBase + '/media/' + id + '/original-song.mp3' } : {}),
-    script: { ...plan, mediaGeneration: { videoProvider: 'fal', videoModel, voiceProvider: 'elevenlabs', voiceModel, musicProvider: hasMusic ? 'elevenlabs' : null, musicModel: hasMusic ? musicModel : null, generatedScenes: clips.length, actualDurationSeconds: cursor } }
+    script: { ...plan, mediaGeneration: { videoProvider: 'fal', videoModel, voiceProvider: 'elevenlabs', voiceModel, musicProvider: hasMusic ? 'elevenlabs' : null, musicModel: hasMusic ? musicModel : null, generatedScenes: clips.length, actualDurationSeconds: targetDuration } }
   };
 }
 
