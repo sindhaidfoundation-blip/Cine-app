@@ -22,6 +22,11 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.superaiagent.creator"
     },
+    "extra": {
+      "eas": { "projectId": "d5b9813d-7ee3-4e50-8050-4c1251fdb620" }
+    },
+    "owner": "sindhaidfoundation",
+    "plugins": ["expo-font"],
     "web": {
       "bundler": "metro"
     }
