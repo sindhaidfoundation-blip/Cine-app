@@ -32,11 +32,59 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Create app icon required by Expo
+      - name: Generate a valid 1024x1024 PNG app icon
         run: |
           mkdir -p assets
-          echo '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' | base64 --decode > assets/icon.png
-          file assets/icon.png
+          python3 - <<'PY'
+          import math, struct, zlib
+          W = H = 1024
+          raw = bytearray()
+          cx = cy = 511.5
+          for y in range(H):
+              raw.append(0)
+              for x in range(W):
+                  # Deep navy background with a subtle blue-violet glow.
+                  dx, dy = x-cx, y-cy
+                  r = min(1.0, math.sqrt(dx*dx + dy*dy) / 850)
+                  glow = max(0.0, 1-r)
+                  red = int(9 + 17*glow)
+                  green = int(11 + 15*glow)
+                  blue = int(27 + 70*glow)
+                  # A clean cyan-to-violet AI star mark in the center.
+                  ang = math.atan2(dy, dx)
+                  radius = math.sqrt(dx*dx + dy*dy)
+                  star_edge = 245 + 72*math.cos(4*ang)
+                  if radius < star_edge:
+                      t = max(0.0, min(1.0, (dx-dy+500)/1000))
+                      red = int(35 + 55*t)
+                      green = int(210 - 65*t)
+                      blue = int(255 - 8*t)
+                  # Small dark center gives the mark a crisp, modern look.
+                  if radius < 72:
+                      red, green, blue = 9, 11, 27
+                  raw.extend((red, green, blue, 255))
+          def chunk(kind, data):
+              return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+          png = (b"\\x89PNG\\r\\n\\x1a\\n"
+                 + chunk(b"IHDR", struct.pack(">2I5B", W, H, 8, 6, 0, 0, 0))
+                 + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+                 + chunk(b"IEND", b""))
+          with open("assets/icon.png", "wb") as out:
+              out.write(png)
+          # Verify PNG signature and all chunk CRCs before Expo reads it.
+          data = open("assets/icon.png", "rb").read()
+          assert data[:8] == b"\\x89PNG\\r\\n\\x1a\\n"
+          pos = 8
+          while pos < len(data):
+              size = struct.unpack(">I", data[pos:pos+4])[0]
+              kind = data[pos+4:pos+8]
+              payload = data[pos+8:pos+8+size]
+              crc = struct.unpack(">I", data[pos+8+size:pos+12+size])[0]
+              assert zlib.crc32(kind + payload) & 0xffffffff == crc, kind
+              pos += 12 + size
+          assert pos == len(data)
+          print("Valid 1024x1024 PNG generated:", len(data), "bytes")
+          PY
 
       - name: Generate native Android project
         run: CI=1 npx expo prebuild --platform android --no-install
