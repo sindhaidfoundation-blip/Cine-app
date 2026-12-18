@@ -111,7 +111,7 @@ async function callChatProvider(provider,model,messages,mode) {
   return {text:(data.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\\n'),model:data.model||chosen};
  }
  const chosen=model||process.env.OLLAMA_MODEL||'qwen2.5:3b';
- const response=await fetch((process.env.OLLAMA_URL||'http://localhost:11434').replace(/\\/$/,'')+'/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:chosen,stream:false,messages:[{role:'system',content:system},...messages]}),signal:AbortSignal.timeout(120000)});
+ const response=await fetch((process.env.OLLAMA_URL||'http://localhost:11434').replace(/\/$/,'')+'/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:chosen,stream:false,messages:[{role:'system',content:system},...messages]}),signal:AbortSignal.timeout(120000)});
  const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||'Ollama request failed ('+response.status+').');
  return {text:data.message?.content||'',model:data.model||chosen};
 }
