@@ -194,7 +194,7 @@ async function renderProject(project, plan) {
     clips.push(clip);
     const duration = Number((await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', clip])).stdout.trim()) || 8;
     const line = String(scene.narration || '').trim();
-    if (line && project.generateCaptions) captions.push({ start: cursor, end: Math.min(targetDuration, cursor + duration), text: line });
+    const captionStart = Math.min(targetDuration, cursor);\n    const captionEnd = Math.min(targetDuration, cursor + duration);\n    if (line && project.generateCaptions && captionEnd > captionStart) captions.push({ start: captionStart, end: captionEnd, text: line });
     cursor += duration;
   }
   const list = path.join(work, 'concat.txt');
