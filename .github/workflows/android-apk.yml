@@ -65,7 +65,7 @@ jobs:
                   raw.extend((red, green, blue, 255))
           def chunk(kind, data):
               return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
-          png = (b"\x89PNG\\r\\n\x1a\\n"
+          png = (b"\x89PNG\r\n\x1a\n"
                  + chunk(b"IHDR", struct.pack(">2I5B", W, H, 8, 6, 0, 0, 0))
                  + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
                  + chunk(b"IEND", b""))
@@ -73,7 +73,7 @@ jobs:
               out.write(png)
           # Verify PNG signature and all chunk CRCs before Expo reads it.
           data = open("assets/icon.png", "rb").read()
-          assert data[:8] == b"\x89PNG\\r\\n\x1a\\n"
+          assert data[:8] == b"\x89PNG\r\n\x1a\n"
           pos = 8
           while pos < len(data):
               size = struct.unpack(">I", data[pos:pos+4])[0]
