@@ -83,6 +83,38 @@ async function dispatchPipeline(project) {
   }
 }
 
+
+const chatModes = {
+ general:'You are Cine AI, a helpful multilingual assistant. Answer clearly, accurately and in the user\'s language.',
+ writing:'You are an expert writing assistant. Produce polished writing and adapt tone to the request.',
+ coding:'You are a senior software engineer. Write maintainable code and flag security concerns.',
+ research:'You are a careful research assistant. Separate verified facts from uncertainty.'
+};
+function getChatProvider(requested) {
+ const provider=requested || process.env.DEFAULT_AI_PROVIDER || (process.env.OPENAI_API_KEY?'openai':process.env.ANTHROPIC_API_KEY?'anthropic':'ollama');
+ if(!['openai','anthropic','ollama'].includes(provider)) throw new Error('Unsupported AI provider.');
+ if(provider==='openai'&&!process.env.OPENAI_API_KEY) throw new Error('OpenAI is not configured. Add OPENAI_API_KEY to backend environment.');
+ if(provider==='anthropic'&&!process.env.ANTHROPIC_API_KEY) throw new Error('Claude is not configured. Add ANTHROPIC_API_KEY to backend environment.');
+ return provider;
+}
+async function callChatProvider(provider,model,messages,mode) {
+ const system=chatModes[mode]||chatModes.general;
+ if(provider==='openai') {
+  const response=await fetch(process.env.OPENAI_BASE_URL||'https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+process.env.OPENAI_API_KEY},body:JSON.stringify({model:model||process.env.OPENAI_CHAT_MODEL||'gpt-4.1-mini',messages:[{role:'system',content:system},...messages],temperature:0.7}),signal:AbortSignal.timeout(90000)});
+  const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error?.message||'OpenAI request failed ('+response.status+').');
+  return {text:data.choices?.[0]?.message?.content||'',model:data.model||model||process.env.OPENAI_CHAT_MODEL||'gpt-4.1-mini'};
+ }
+ if(provider==='anthropic') {
+  const chosen=model||process.env.ANTHROPIC_CHAT_MODEL||'claude-sonnet-4-20250514';
+  const response=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':process.env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'},body:JSON.stringify({model:chosen,max_tokens:4096,system,messages}),signal:AbortSignal.timeout(90000)});
+  const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error?.message||'Claude request failed ('+response.status+').');
+  return {text:(data.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\\n'),model:data.model||chosen};
+ }
+ const chosen=model||process.env.OLLAMA_MODEL||'qwen2.5:3b';
+ const response=await fetch((process.env.OLLAMA_URL||'http://localhost:11434').replace(/\\/$/,'')+'/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:chosen,stream:false,messages:[{role:'system',content:system},...messages]}),signal:AbortSignal.timeout(120000)});
+ const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||'Ollama request failed ('+response.status+').');
+ return {text:data.message?.content||'',model:data.model||chosen};
+}
 app.get('/health', (_req, res) => res.json({ ok: true, service: 'cine-ai-api', version: '1.0.0' }));
 app.get('/api/projects', async (_req, res, next) => {
   try { res.json((await readAll()).map(safe)); } catch (e) { next(e); }
@@ -158,6 +190,33 @@ app.post('/api/internal/projects/:id/result', async (req, res, next) => {
     }
     res.json(safe(p));
   } catch (e) { next(e); }
+});
+
+app.get('/api/ai/models',(_req,res)=>res.json({providers:[
+ {id:'openai',name:'OpenAI',available:Boolean(process.env.OPENAI_API_KEY),model:process.env.OPENAI_CHAT_MODEL||'gpt-4.1-mini'},
+ {id:'anthropic',name:'Claude',available:Boolean(process.env.ANTHROPIC_API_KEY),model:process.env.ANTHROPIC_CHAT_MODEL||'claude-sonnet-4-20250514'},
+ {id:'ollama',name:'Local AI',available:true,model:process.env.OLLAMA_MODEL||'qwen2.5:3b'}
+]}));
+app.post('/api/ai/chat',async(req,res)=>{
+ try {
+  const {provider:requested,model,mode='general',messages}=req.body||{};
+  if(!Array.isArray(messages)||messages.length<1||messages.length>40) return res.status(400).json({error:'Send between 1 and 40 messages.'});
+  const clean=messages.map(m=>({role:m?.role==='assistant'?'assistant':'user',content:typeof m?.content==='string'?m.content.slice(0,20000):''})).filter(m=>m.content.trim());
+  if(!clean.length||clean[clean.length-1].role!=='user') return res.status(400).json({error:'Last message must be a user message.'});
+  const provider=getChatProvider(requested);
+  const result=await callChatProvider(provider,typeof model==='string'?model.slice(0,120):undefined,clean,mode);
+  res.json({provider,...result});
+ } catch(e) { res.status(/not configured|unsupported/i.test(e.message)?503:502).json({error:e.message||'AI request failed.'}); }
+});
+app.post('/api/ai/research',async(req,res)=>{
+ try {
+  const query=typeof req.body?.query==='string'?req.body.query.trim().slice(0,500):'';
+  if(query.length<3) return res.status(400).json({error:'Research query must be at least 3 characters.'});
+  if(!process.env.TAVILY_API_KEY) return res.status(503).json({error:'Web research requires TAVILY_API_KEY on the backend.'});
+  const response=await fetch('https://api.tavily.com/search',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({api_key:process.env.TAVILY_API_KEY,query,search_depth:'basic',max_results:6,include_answer:true}),signal:AbortSignal.timeout(45000)});
+  const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.message||'Research provider failed.');
+  res.json({answer:data.answer||'',results:(data.results||[]).map(x=>({title:x.title,url:x.url,content:x.content,score:x.score}))});
+ } catch(e) {res.status(502).json({error:e.message||'Research failed.'});}
 });
 app.use((err, _req, res, _next) => {
   console.error(err);

@@ -72,6 +72,10 @@ npm run dev
 
 The API health endpoint is `http://localhost:8080/health`. The standalone API does not start the worker; configure `AI_PIPELINE_WEBHOOK_URL` to point to a running worker if you want asynchronous generation.
 
+## AI assistant setup
+
+The mobile Chat tab now supports general chat, writing and coding modes, plus a web-research action. The backend routes chat to OpenAI, Anthropic Claude or local Ollama. Add provider keys from `backend/.env.example` to your backend deployment only; never put secrets in `EXPO_PUBLIC_` variables. Set `DEFAULT_AI_PROVIDER` to `ollama`, `openai` or `anthropic`. OpenAI and Claude need their own API keys and account billing. Web research needs a Tavily API key. Provider selection does not include free paid-model access or a subscription system. Chat is not yet authenticated or stored per-user; keep this service private until authentication, rate limits and user isolation are implemented.
+
 ## Current feature status
 
 | Feature | Status |
