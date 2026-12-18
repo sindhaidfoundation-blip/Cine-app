@@ -18,7 +18,38 @@ const maxWaitMs = Number(process.env.OLLAMA_TIMEOUT_MS || 300000);
 
 app.get('/health', (_req, res) => res.json({ ok: true, service: 'cine-local-worker', model }));
 
+let modelReady = false;
+async function ensureOllamaModel() {
+  if (modelReady) return;
+  let lastError;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    try {
+      const health = await fetch(ollamaUrl + '/api/tags', { signal: AbortSignal.timeout(10000) });
+      if (!health.ok) throw new Error('Ollama health check returned HTTP ' + health.status);
+      const data = await health.json();
+      const models = (data.models || []).map(item => item.name);
+      if (!models.some(name => name === model || name.startsWith(model + ':'))) {
+        const pull = await fetch(ollamaUrl + '/api/pull', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model, stream: false }),
+          signal: AbortSignal.timeout(900000)
+        });
+        const result = await pull.json().catch(() => ({}));
+        if (!pull.ok) throw new Error(result.error || 'Could not download Ollama model ' + model);
+      }
+      modelReady = true;
+      return;
+    } catch (error) {
+      lastError = error;
+      if (attempt === 59) break;
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+  }
+  throw new Error('Local AI service did not become ready: ' + (lastError?.message || 'timeout'));
+}
+
 async function createPlan(project) {
+  await ensureOllamaModel();
   const prompt = [
     'You are Cine AI, a professional film writer and producer.',
     'Write a complete, engaging video narration and storyboard in the requested language.',
@@ -66,7 +97,7 @@ async function renderProject(project, plan) {
     const clip=path.join(work,'clip-'+i+'.mp4');
     const duration=Math.min(60,Math.max(6,Math.ceil(targetDuration/scenes.length)));
     const font=String(plan.language||project.language||'').toLowerCase().includes('hindi')?'/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf':(String(plan.language||project.language||'').toLowerCase().includes('urdu')||String(plan.language||project.language||'').toLowerCase().includes('arab'))?'/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf':'/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
-    const filter="drawtext=fontfile="+font+":textfile='"+file+"':fontcolor=white:fontsize=42:line_spacing=14:box=1:boxcolor=black@0.35:boxborderw=28:x=(w-text_w)/2:y=(h-text_h)/2";
+    const filter="zoompan=z='min(zoom+0.0005,1.08)':d=1:s=1280x720:fps=24,drawtext=fontfile="+font+":textfile='"+file+"':fontcolor=white:fontsize=42:line_spacing=14:box=1:boxcolor=black@0.35:boxborderw=28:x=(w-text_w)/2:y=(h-text_h)/2";
     await run('ffmpeg',['-y','-f','lavfi','-i','color=c='+colors[i%colors.length]+':s=1280x720:r=24','-vf',filter,'-t',String(duration),'-an','-c:v','libx264','-pix_fmt','yuv420p',clip],{timeout:120000});
     clips.push(clip);
   }
