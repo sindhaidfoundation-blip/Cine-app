@@ -1,24 +1,67 @@
 # Cine AI Creator
 
-Cine AI Creator is an Expo / React Native app and Node.js API for building topic-led video productions with soundtrack/song, captions and optional Facebook Page publishing.
+Cine AI Creator is an Expo / React Native app with a Node.js API and an optional local AI worker. It accepts a topic, creates a script/storyboard with a local language model, renders simple scene cards with synthetic narration, and returns an MP4 plus an SRT caption file.
 
-## Repository structure
+> **Honest capability note:** the included free/local pipeline is a prototype renderer, not a photorealistic text-to-video generator. It does not create natural sung vocals. The Premium AI provider, paid credits/subscriptions, user accounts, payment checkout and production database are **not implemented** in this repository. Do not advertise those as available until a provider, payment account and secure production services have been integrated and tested.
 
-- `App.js` — mobile app UI, project creation, project list, approval and publish actions.
-- `backend/` — REST API, durable local project store, AI worker webhook and authenticated result callback.
-- `app.json`, `eas.json` — Expo and EAS build configuration.
-- `.github/workflows/ci.yml` — basic CI validation.
+## Repository map
 
-## Run the mobile app
+- `App.js` — Expo mobile app: create a project, choose language/style/duration/music, view project status and approve/publish a finished video.
+- `backend/src/server.js` — REST API and project store.
+- `worker/src/worker.js` — Ollama script generation, FFmpeg scene-card rendering, speech synthesis and SRT generation.
+- `docker-compose.yml` — local API + worker + Ollama stack.
+- `.env.example` — root Docker Compose configuration template.
+- `backend/.env.example` — standalone API configuration template.
 
-1. Install Node.js 20+.
-2. From the repository root run `npm install`.
-3. Start Expo with `npx expo start`.
-4. Scan the QR code with Expo Go, or use `npx expo start --android`.
+## Quick start: free local pipeline
 
-Set `EXPO_PUBLIC_API_URL` to your deployed backend URL in the Expo build environment before creating projects.
+Requirements: Node.js 20+, Docker Desktop with Compose, and enough RAM/disk for the Ollama model (the first model download is several GB).
 
-## Run the backend
+1. Clone this repository and copy the environment template:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Edit `.env`. Set `PUBLIC_API_URL` to an address reachable from your phone, for example `http://192.168.1.20:8080` (use your computer's LAN IP, not `localhost`, when using Expo Go on another device). Generate a unique callback secret:
+
+   ```bash
+   # Example only; generate your own random secret and keep it private.
+   openssl rand -hex 32
+   ```
+
+   Put the generated value in `PIPELINE_CALLBACK_SECRET`.
+
+3. Start the API, worker and Ollama:
+
+   ```bash
+   docker compose up --build -d
+   docker compose exec ollama ollama pull qwen2.5:3b
+   ```
+
+4. Check the API and worker:
+
+   ```bash
+   curl http://localhost:8080/health
+   curl http://localhost:8090/health
+   ```
+
+5. Install the mobile dependencies and run Expo:
+
+   ```bash
+   npm install
+   EXPO_PUBLIC_API_URL=http://YOUR-LAN-IP:8080 npx expo start
+   ```
+
+   Replace `YOUR-LAN-IP` with the computer's LAN address. For a distributable build, configure `EXPO_PUBLIC_API_URL` in the EAS build environment and run an EAS build from a connected Expo project.
+
+6. Open the app, create a topic and check the Projects tab. The first AI model run can take several minutes, especially on CPU.
+
+To stop the stack: `docker compose down`. To also remove downloaded models and generated project/media data: `docker compose down -v` (this permanently deletes those Docker volumes).
+
+## Standalone backend
+
+For API-only development:
 
 ```bash
 cd backend
@@ -27,46 +70,44 @@ npm install
 npm run dev
 ```
 
-Check `http://localhost:8080/health`. See [backend setup and integration instructions](backend/README.md).
+The API health endpoint is `http://localhost:8080/health`. The standalone API does not start the worker; configure `AI_PIPELINE_WEBHOOK_URL` to point to a running worker if you want asynchronous generation.
 
-## What is implemented
+## Current feature status
 
-- Topic-based project creation and configurable language, visual style, duration and music.
-- Backend project persistence and status API.
-- AI worker webhook contract and authenticated render-result callback.
-- Finished video and captions links in the mobile Projects screen.
-- Facebook Page video publishing endpoint, guarded by server-side configuration.
-- Approval-before-publishing and explicit automatic-publishing modes.
-- Expo EAS build profiles and GitHub Actions validation.
+| Feature | Status |
+|---|---|
+| Mobile topic/configuration UI | Implemented |
+| Project creation and local JSON persistence | Implemented for local/single-instance use |
+| Local Ollama script/storyboard generation | Implemented; model download required |
+| FFmpeg title-card scene video and synthetic speech | Implemented; not cinematic footage |
+| SRT subtitle file | Implemented; one narration cue in current renderer |
+| Real AI video clips / premium provider | Not integrated |
+| Natural singing / generated soundtrack | Not integrated; current worker uses a simple tone bed |
+| User registration, login and per-user isolation | Not implemented |
+| Credits, subscriptions and payment processing | Not implemented |
+| Meta OAuth / user Page connection | Not implemented; server currently accepts a manually configured Page token |
+| Public production deployment and managed database | Not configured |
 
-## What still needs external setup
+## Hybrid Free + Premium roadmap
 
-This repository does not include paid AI generation credits, API credentials, a deployed worker, cloud media storage or a Meta Page token. To make media generation live, connect a real AI worker to the backend webhook and configure the callback secret. To publish on Facebook, complete Meta OAuth/Page authorization and configure the Page ID/token on the server. Do not commit secrets or put them in the mobile app.
+- **Free tier:** keep the local Ollama + FFmpeg pipeline, with sensible queue and usage limits.
+- **Premium tier:** integrate a selected text-to-video and speech/music provider behind a server-side adapter; store provider credentials only as server secrets.
+- **Credits and payments:** add authenticated users, a transactional credit ledger, payment-provider checkout/webhooks and idempotent usage deductions before enabling paid generations.
+- **Production data:** migrate the JSON store to PostgreSQL (or another managed database), add user authentication/authorization, per-user project ownership, rate limits, private media storage and background job retries.
+- **Publishing:** implement Meta OAuth and per-user Page authorization before offering public Facebook publishing.
 
-The backend JSON store is for local/single-instance use. Use a managed database and add user authentication, rate limits and restricted CORS before public multi-user production deployment.
+These are engineering requirements, not features currently available. No payment, premium provider, hosting or Meta account is created automatically by this repository.
 
+## Security and deployment warnings
 
-## Free local rendering setup
+- The current project API has no user authentication or per-user authorization. Treat it as a local development service only; do not expose it to the public internet.
+- The JSON project store is not safe for concurrent multi-instance production use.
+- Configure a long random `PIPELINE_CALLBACK_SECRET`; never use the sample value.
+- Keep `META_PAGE_ACCESS_TOKEN`, provider API keys and all other secrets on the server. Never add them to Expo public environment variables or commit them.
+- Set `APP_ORIGIN` to the exact trusted origin(s) in production; do not leave wildcard CORS.
+- Use HTTPS, managed database, private object storage, backups, request limits, monitoring and authentication before inviting public users.
+- Facebook publishing stays disabled unless `ENABLE_FACEBOOK_PUBLISHING=true` and a valid Page ID/token are configured. This is not a substitute for a proper Meta OAuth flow.
 
-This repository includes an optional local Docker stack:
-- Ollama + Qwen 2.5 3B create a topic-based script, narration, scene plan, lyric draft and social caption on your own computer.
-- FFmpeg renders a 1280x720 MP4 using animated-by-scene text/title cards, local speech synthesis (espeak-ng), and a generated low-volume tone bed.
-- A subtitle SRT file is created and both files are served by the API under `/media`.
-- Requested durations are mapped to 45 seconds, 2 minutes, 5 minutes, or a 90-second auto default.
+## CI
 
-### Run locally
-
-Install Docker Desktop, then at the repository root:
-
-```bash
-cp .env.example .env
-# Edit PUBLIC_API_URL to your computer's LAN address if the phone is on Wi-Fi.
-docker compose up --build -d
-docker compose exec ollama ollama pull qwen2.5:3b
-```
-
-The first model download is several GB and generation can be slow on CPU. Set the Expo app's `EXPO_PUBLIC_API_URL` to the reachable API address and rebuild the app.
-
-### Honest feature limits
-
-This is a no-paid-API prototype, not a photorealistic text-to-video system. It creates designed title-card scenes, synthetic computer narration and a simple generated tone bed; it does **not** generate cinematic footage or natural sung vocals. Urdu/Hindi text and speech quality depends on installed fonts/voices; unsupported voices fall back to English. The lyric draft is text only. Facebook posting remains off until the owner configures Meta Page credentials and authorizes the Page. Public hosting, HTTPS, secure user accounts and production database setup are still required before real multi-user use.
+GitHub Actions runs Expo config validation, Node syntax checks and backend tests on pushes and pull requests to `main`.
