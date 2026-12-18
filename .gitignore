@@ -10,3 +10,4 @@ backend/.env
 backend/data/
 *.log
 .DS_Store
+termux-renderer/media/
