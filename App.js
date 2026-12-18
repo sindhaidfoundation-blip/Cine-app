@@ -97,13 +97,20 @@ export default function App() {
     if(songBusy)return;
     if(!API_URL){Alert.alert('Backend required','Song generation needs the secure online backend.');return;}
     if(songPrompt.trim().length<3&&!songLyrics.trim()){Alert.alert('Add a song idea','Enter a prompt or paste your lyrics.');return;}
+    Alert.alert('Confirm AI song generation','MusicGPT may use your free trial allowance first. After free credits are used, its API may charge per song (pricing depends on vocal mode and account plan). No request will be sent until you confirm.',[
+      {text:'Cancel',style:'cancel'},
+      {text:'I agree — generate',onPress:submitSongRequest}
+    ]);
+  }
+
+  async function submitSongRequest(){
     setSongBusy(true);setSongTask(null);
     try{
       const r=await fetch(API_URL+'/api/music/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:songPrompt.trim(),lyrics:songLyrics.trim(),music_style:songGenre,language:songLanguage,gender:songGender,make_instrumental:songInstrumental})});
       const data=await r.json().catch(()=>({}));
       if(!r.ok)throw new Error(data.error||'Song generation could not be started.');
       setSongTask(data.task_id||data.taskId||'Submitted');
-      Alert.alert('Song request submitted','MusicGPT accepted the request. Check the task in your MusicGPT dashboard for the finished audio.');
+      Alert.alert('Song request submitted','MusicGPT accepted the request. Check your MusicGPT dashboard for task progress and the finished audio.');
     }catch(e){Alert.alert('Song generation unavailable',e.message);}
     finally{setSongBusy(false);}
   }
