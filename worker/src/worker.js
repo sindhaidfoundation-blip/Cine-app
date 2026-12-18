@@ -159,7 +159,7 @@ async function elevenLabsMusic(project, plan, destination) {
     fullSong ? 'Use these original lyrics, preserving the language and words as closely as possible: ' + (plan.songLyrics || '') : 'No vocals, instrumental only.',
     'Do not imitate any known artist, band, track, melody or copyrighted recording.'
   ].join('\n');
-  const duration = Math.min(600000, Math.max(30000, Number(process.env.ELEVENLABS_MUSIC_LENGTH_MS || targetDurationForProject(project) * 1000)));
+  const duration = Math.min(600000, Math.max(targetDurationForProject(project) * 1000, Number(process.env.ELEVENLABS_MUSIC_LENGTH_MS || 0)));
   const response = await fetch('https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128', {
     method: 'POST', headers: { 'xi-api-key': elevenKey, 'content-type': 'application/json' },
     body: JSON.stringify({ prompt, music_length_ms: duration, model_id: musicModel }),
