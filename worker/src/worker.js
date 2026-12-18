@@ -8,27 +8,64 @@ const run = promisify(execFile);
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 const port = Number(process.env.PORT || 8090);
-const ollamaUrl = (process.env.OLLAMA_URL || 'http://ollama:11434').replace(/\/$/, '');
+const ollamaUrl = (process.env.OLLAMA_URL || 'http://ollama:11434').replace(/\/+$/, '');
 const model = process.env.OLLAMA_MODEL || 'qwen2.5:3b';
 const callbackSecret = process.env.PIPELINE_CALLBACK_SECRET || '';
 const callbackBase = process.env.API_INTERNAL_URL || 'http://api:8080';
-const publicBase = (process.env.PUBLIC_API_URL || 'http://localhost:8080').replace(/\/$/, '');
+const publicBase = (process.env.PUBLIC_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
 const mediaDir = process.env.MEDIA_DIR || '/media';
 const maxWaitMs = Number(process.env.OLLAMA_TIMEOUT_MS || 300000);
+const falKey = process.env.FAL_KEY || '';
+const videoModel = process.env.FAL_VIDEO_MODEL || 'fal-ai/veo3.1';
+const elevenKey = process.env.ELEVENLABS_API_KEY || '';
+const voiceId = process.env.ELEVENLABS_VOICE_ID || '';
+const voiceModel = process.env.ELEVENLABS_TTS_MODEL || 'eleven_multilingual_v2';
+const musicModel = process.env.ELEVENLABS_MUSIC_MODEL || 'music_v2_5';
 
-app.get('/health', (_req, res) => res.json({ ok: true, service: 'cine-local-worker', model }));
+app.get('/health', (_req, res) => res.json({
+  ok: true, service: 'cine-ai-media-worker', model,
+  capabilities: { realisticVideo: Boolean(falKey), originalMusic: Boolean(elevenKey), advancedVoice: Boolean(elevenKey && voiceId) }
+}));
+
+let modelReady = false;
+async function ensureOllamaModel() {
+  if (modelReady) return;
+  let lastError;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    try {
+      const health = await fetch(ollamaUrl + '/api/tags', { signal: AbortSignal.timeout(10000) });
+      if (!health.ok) throw new Error('Ollama health check returned HTTP ' + health.status);
+      const data = await health.json();
+      const models = (data.models || []).map(item => item.name);
+      if (!models.some(name => name === model || name.startsWith(model + ':'))) {
+        const pull = await fetch(ollamaUrl + '/api/pull', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model, stream: false }), signal: AbortSignal.timeout(900000)
+        });
+        const result = await pull.json().catch(() => ({}));
+        if (!pull.ok) throw new Error(result.error || 'Could not download Ollama model ' + model);
+      }
+      modelReady = true;
+      return;
+    } catch (error) {
+      lastError = error;
+      if (attempt === 59) break;
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+  }
+  throw new Error('Local AI service did not become ready: ' + (lastError?.message || 'timeout'));
+}
 
 async function createPlan(project) {
+  await ensureOllamaModel();
   const prompt = [
-    'You are Cine AI, a professional film writer and producer.',
-    'Write a complete, engaging video narration and storyboard in the requested language.',
+    'You are a professional film writer, music director and producer.',
     'Return ONLY valid JSON with keys: title, language, logline, narration, scenes, songLyrics, musicDirection, captionText, facebookCaption.',
     'scenes must be an array of 5 to 10 objects with keys scene, visual, narration, seconds.',
-    'songLyrics should be original lyrics if a full song is requested, otherwise empty string.',
-    'Do not imitate any living artist. Do not claim stock footage or generated visuals are real.',
-    'Topic: ' + project.topic, 'Language: ' + project.language,
-    'Visual style: ' + project.visualStyle, 'Duration: ' + project.duration,
-    'Music: ' + project.musicMode, 'Captions: ' + project.generateCaptions
+    'For each visual write a photorealistic, cinematic text-to-video prompt with subject, action, setting, lighting, camera movement, lens and mood. Maintain character and location continuity across scenes.',
+    'Write genuinely original lyrics when a full song is requested; do not imitate any living artist or existing song.',
+    'Topic: ' + project.topic, 'Language: ' + project.language, 'Visual style: ' + project.visualStyle,
+    'Requested runtime: ' + targetDurationForProject(project) + ' seconds. Write enough narration for approximately 130 spoken words per minute.', 'Duration: ' + project.duration, 'Music: ' + project.musicMode, 'Captions: ' + project.generateCaptions
   ].join('\n');
   const response = await fetch(ollamaUrl + '/api/generate', {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -37,74 +74,185 @@ async function createPlan(project) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'Ollama request failed: HTTP ' + response.status);
-  try { return JSON.parse(data.response); }
-  catch { throw new Error('The local language model returned invalid JSON.'); }
+  try { return JSON.parse(data.response); } catch { throw new Error('The local language model returned invalid JSON.'); }
 }
 
+function targetDurationForProject(project) {
+  if (project.duration === '5–10 min') return 300;
+  if (project.duration === '1–3 min') return 120;
+  if (project.duration === '30–60 sec') return 45;
+  return 90;
+}
 function srtTime(seconds) {
   const ms = Math.max(0, Math.round(seconds * 1000));
-  const h = String(Math.floor(ms / 3600000)).padStart(2,'0');
-  const m = String(Math.floor(ms % 3600000 / 60000)).padStart(2,'0');
-  const s = String(Math.floor(ms % 60000 / 1000)).padStart(2,'0');
-  return h + ':' + m + ':' + s + ',' + String(ms % 1000).padStart(3,'0');
+  const h = String(Math.floor(ms / 3600000)).padStart(2, '0');
+  const m = String(Math.floor(ms % 3600000 / 60000)).padStart(2, '0');
+  const s = String(Math.floor(ms % 60000 / 1000)).padStart(2, '0');
+  return h + ':' + m + ':' + s + ',' + String(ms % 1000).padStart(3, '0');
+}
+function languageCode(value='') {
+  const lang = String(value).toLowerCase();
+  if (lang.includes('urdu')) return 'ur';
+  if (lang.includes('hindi')) return 'hi';
+  if (lang.includes('arab')) return 'ar';
+  if (lang.includes('spanish')) return 'es';
+  if (lang.includes('french')) return 'fr';
+  if (lang.includes('turkish')) return 'tr';
+  return 'en';
+}
+async function downloadTo(url, destination) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(180000) });
+  if (!response.ok) throw new Error('Media download failed with HTTP ' + response.status);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!bytes.length) throw new Error('Provider returned an empty media file.');
+  await writeFile(destination, bytes);
+}
+async function falVideo(prompt, destination) {
+  if (!falKey) throw new Error('Realistic AI video requires FAL_KEY. Configure it in the server environment.');
+  const submit = await fetch('https://queue.fal.run/' + videoModel, {
+    method: 'POST',
+    headers: { authorization: 'Key ' + falKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ prompt, resolution: process.env.FAL_VIDEO_RESOLUTION || '720p', generate_audio: false }),
+    signal: AbortSignal.timeout(45000)
+  });
+  const job = await submit.json().catch(() => ({}));
+  if (!submit.ok || !job.status_url || !job.response_url) throw new Error(job.detail || job.error || 'Video provider rejected the generation request (HTTP ' + submit.status + ').');
+  const deadline = Date.now() + Number(process.env.FAL_VIDEO_TIMEOUT_MS || 900000);
+  while (Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    const statusResponse = await fetch(job.status_url, { headers: { authorization: 'Key ' + falKey }, signal: AbortSignal.timeout(20000) });
+    const status = await statusResponse.json().catch(() => ({}));
+    if (!statusResponse.ok) throw new Error('Video generation status check failed.');
+    if (status.status === 'COMPLETED') {
+      const resultResponse = await fetch(job.response_url, { headers: { authorization: 'Key ' + falKey }, signal: AbortSignal.timeout(45000) });
+      const result = await resultResponse.json().catch(() => ({}));
+      const url = result.video?.url || result.output?.video?.url;
+      if (!resultResponse.ok || !url) throw new Error(result.detail || result.error || 'Video provider completed without a video file.');
+      await downloadTo(url, destination);
+      return;
+    }
+    if (status.status === 'FAILED') throw new Error(status.error || 'Video generation failed.');
+  }
+  throw new Error('Video generation timed out. Check your fal.ai queue and billing dashboard.');
+}
+async function elevenLabsSpeech(text, destination) {
+  if (!elevenKey || !voiceId) throw new Error('Advanced voice generation requires ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID.');
+  const response = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(voiceId) + '?output_format=mp3_44100_128', {
+    method: 'POST', headers: { 'xi-api-key': elevenKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ text, model_id: voiceModel, voice_settings: { stability: 0.48, similarity_boost: 0.78, style: 0.35, use_speaker_boost: true } }),
+    signal: AbortSignal.timeout(180000)
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error('ElevenLabs voice generation failed (HTTP ' + response.status + '): ' + detail.slice(0, 300));
+  }
+  await writeFile(destination, Buffer.from(await response.arrayBuffer()));
+}
+async function elevenLabsMusic(project, plan, destination) {
+  if (!elevenKey) throw new Error('Original song generation requires ELEVENLABS_API_KEY.');
+  const fullSong = /full song|both/i.test(project.musicMode || '');
+  const prompt = [
+    'Create a completely original, professionally produced ' + (fullSong ? 'song with lead vocals' : 'instrumental soundtrack'),
+    'for this film: ' + project.topic,
+    'Style and arrangement: ' + (plan.musicDirection || 'cinematic orchestral and modern atmospheric production'),
+    'Language: ' + (plan.language || project.language || 'English'),
+    fullSong ? 'Use these original lyrics, preserving the language and words as closely as possible: ' + (plan.songLyrics || '') : 'No vocals, instrumental only.',
+    'Do not imitate any known artist, band, track, melody or copyrighted recording.'
+  ].join('\n');
+  const duration = Math.min(600000, Math.max(targetDurationForProject(project) * 1000, Number(process.env.ELEVENLABS_MUSIC_LENGTH_MS || 0)));
+  const response = await fetch('https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128', {
+    method: 'POST', headers: { 'xi-api-key': elevenKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ prompt, music_length_ms: duration, model_id: musicModel }),
+    signal: AbortSignal.timeout(300000)
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error('ElevenLabs music generation failed (HTTP ' + response.status + '): ' + detail.slice(0, 300));
+  }
+  await writeFile(destination, Buffer.from(await response.arrayBuffer()));
 }
 
 async function renderProject(project, plan) {
   await mkdir(mediaDir, { recursive: true });
-  const id = project.id.replace(/[^a-zA-Z0-9_-]/g,'');
+  const id = project.id.replace(/[^a-zA-Z0-9_-]/g, '');
   const work = path.join(mediaDir, id);
   await mkdir(work, { recursive: true });
-  const scenes = Array.isArray(plan.scenes) && plan.scenes.length ? plan.scenes.slice(0,12) : [{scene:1,visual:plan.logline,narration:plan.narration}];
-  const targetDuration=project.duration==='5–10 min'?300:project.duration==='1–3 min'?120:project.duration==='30–60 sec'?45:90;
+  const scenes = Array.isArray(plan.scenes) && plan.scenes.length ? plan.scenes.slice(0, 10) : [{ scene: 1, visual: plan.logline, narration: plan.narration }];
   const clips = [];
-  const colors = ['#17213A','#252044','#18313A','#33213A','#1F2D42','#302B25'];
-  for (let i=0;i<scenes.length;i++) {
-    const scene=scenes[i];
-    const file=path.join(work,'scene-'+i+'.txt');
-    const title=String(scene.visual || scene.narration || ('Scene '+(i+1))).replace(/\s+/g,' ').slice(0,420);
-    await writeFile(file,title,'utf8');
-    const clip=path.join(work,'clip-'+i+'.mp4');
-    const duration=Math.min(60,Math.max(6,Math.ceil(targetDuration/scenes.length)));
-    const font=String(plan.language||project.language||'').toLowerCase().includes('hindi')?'/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf':(String(plan.language||project.language||'').toLowerCase().includes('urdu')||String(plan.language||project.language||'').toLowerCase().includes('arab'))?'/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf':'/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
-    const filter="drawtext=fontfile="+font+":textfile='"+file+"':fontcolor=white:fontsize=42:line_spacing=14:box=1:boxcolor=black@0.35:boxborderw=28:x=(w-text_w)/2:y=(h-text_h)/2";
-    await run('ffmpeg',['-y','-f','lavfi','-i','color=c='+colors[i%colors.length]+':s=1280x720:r=24','-vf',filter,'-t',String(duration),'-an','-c:v','libx264','-pix_fmt','yuv420p',clip],{timeout:120000});
+  const captions = [];
+  const targetDuration = targetDurationForProject(project);
+  const clipCount = Math.ceil(targetDuration / 8);
+  let cursor = 0;
+  for (let i = 0; i < clipCount; i++) {
+    const scene = scenes[Math.floor(i * scenes.length / clipCount)];
+    const shotTypes = ['wide establishing shot', 'medium tracking shot', 'close-up detail shot', 'low-angle moving shot', 'aerial cinematic shot'];
+    const prompt = String(scene.visual || scene.narration || project.topic).slice(0, 1500) +
+      '. Camera direction: ' + shotTypes[i % shotTypes.length] + '. Shot variation ' + (i + 1) +
+      '. Photorealistic live-action cinematic footage, coherent physical motion, realistic materials and lighting, professional camera movement. No text, no subtitles, no logos.';
+    const clip = path.join(work, 'scene-' + i + '.mp4');
+    await falVideo(prompt, clip);
     clips.push(clip);
+    const duration = Number((await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', clip])).stdout.trim()) || 8;
+    const line = String(scene.narration || '').trim();
+    const captionStart = Math.min(targetDuration, cursor);
+    const captionEnd = Math.min(targetDuration, cursor + duration);
+    if (line && project.generateCaptions && captionEnd > captionStart) captions.push({ start: captionStart, end: captionEnd, text: line });
+    cursor += duration;
   }
-  const list=path.join(work,'concat.txt');
-  await writeFile(list,clips.map(f=>"file '"+f.replace(/'/g,"'\\''")+"'").join('\n'),'utf8');
-  const silent=path.join(work,'silent.mp4');
-  await run('ffmpeg',['-y','-f','concat','-safe','0','-i',list,'-c','copy',silent],{timeout:120000});
-  const narration=String(plan.narration || scenes.map(s=>s.narration).filter(Boolean).join('. ') || plan.logline || project.topic);
-  const voice=path.join(work,'voice.wav');
-  const lang=String(plan.language || project.language || '').toLowerCase();
-  const voiceName=lang.includes('urdu')?'ur':lang.includes('hindi')?'hi':lang.includes('arab')?'ar':lang.includes('spanish')?'es':lang.includes('french')?'fr':lang.includes('turkish')?'tr':'en';
-  try { await run('espeak-ng',['-v',voiceName,'-s','145','-w',voice,narration],{timeout:120000}); }
-  catch { await run('espeak-ng',['-v','en','-s','145','-w',voice,narration],{timeout:120000}); }
-  const output=path.join(mediaDir,id+'.mp4');
-  await run('ffmpeg',['-y','-i',silent,'-i',voice,'-f','lavfi','-t',String(targetDuration),'-i','sine=frequency=110:sample_rate=44100','-f','lavfi','-t',String(targetDuration),'-i','sine=frequency=164.81:sample_rate=44100','-filter_complex','[1:a]volume=1.0[voice];[2:a]volume=0.035[tone1];[3:a]volume=0.025[tone2];[tone1][tone2]amix=inputs=2:duration=longest[bed];[voice][bed]amix=inputs=2:duration=longest[a]','-map','0:v:0','-map','[a]','-c:v','copy','-c:a','aac','-t',String(targetDuration),'-movflags','+faststart',output],{timeout:180000});
-  const captionFile=path.join(mediaDir,id+'.srt');
-  const duration=Number((await run('ffprobe',['-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',output])).stdout.trim()) || 30;
-  await writeFile(captionFile,'1\n'+srtTime(0)+' --> '+srtTime(duration)+'\n'+narration.replace(/\n+/g,' ')+'\n','utf8');
-  return { videoUrl: publicBase+'/media/'+id+'.mp4', captionsUrl: publicBase+'/media/'+id+'.srt', musicUrl: null };
+  const list = path.join(work, 'concat.txt');
+  await writeFile(list, clips.map(file => "file '" + file.replace(/'/g, "'\\''") + "'").join('\n'), 'utf8');
+  const silent = path.join(work, 'video-only.mp4');
+  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-an', '-t', String(targetDuration), silent], { timeout: 300000 });
+  const narration = String(plan.narration || scenes.map(s => s.narration).filter(Boolean).join('. ') || plan.logline || project.topic);
+  const voice = path.join(work, 'narration.mp3');
+  await elevenLabsSpeech(narration, voice);
+  const music = path.join(work, 'original-song.mp3');
+  const musicMode = project.musicMode || 'Both';
+  const hasMusic = !/none|off|no music/i.test(musicMode);
+  if (hasMusic) await elevenLabsMusic(project, plan, music);
+  const output = path.join(mediaDir, id + '.mp4');
+  const args = ['-y', '-i', silent, '-i', voice];
+  if (hasMusic) args.push('-stream_loop', '-1', '-i', music);
+  const filter = hasMusic
+    ? '[1:a]volume=1.0[voice];[2:a]volume=0.22[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2[a]'
+    : '[1:a]volume=1.0[a]';
+  args.push('-filter_complex', filter, '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-t', String(targetDuration), '-movflags', '+faststart', output);
+  await run('ffmpeg', args, { timeout: 300000 });
+  const captionsFile = path.join(mediaDir, id + '.srt');
+  if (project.generateCaptions) {
+    const srt = captions.map((item, index) => (index + 1) + '\n' + srtTime(item.start) + ' --> ' + srtTime(item.end) + '\n' + item.text.replace(/\n+/g, ' ') + '\n').join('\n');
+    await writeFile(captionsFile, srt, 'utf8');
+  }
+  return {
+    videoUrl: publicBase + '/media/' + id + '.mp4',
+    ...(project.generateCaptions ? { captionsUrl: publicBase + '/media/' + id + '.srt' } : {}),
+    ...(hasMusic ? { musicUrl: publicBase + '/media/' + id + '/original-song.mp3' } : {}),
+    script: { ...plan, mediaGeneration: { videoProvider: 'fal', videoModel, voiceProvider: 'elevenlabs', voiceModel, musicProvider: hasMusic ? 'elevenlabs' : null, musicModel: hasMusic ? musicModel : null, generatedScenes: clips.length, actualDurationSeconds: targetDuration } }
+  };
 }
 
 async function callback(url, payload) {
-  const response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+callbackSecret},body:JSON.stringify(payload),signal:AbortSignal.timeout(30000)});
-  if(!response.ok) throw new Error('Backend callback failed: HTTP '+response.status);
+  const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + callbackSecret }, body: JSON.stringify(payload), signal: AbortSignal.timeout(30000) });
+  if (!response.ok) throw new Error('Backend callback failed: HTTP ' + response.status);
 }
-app.post('/jobs', async (req,res) => {
-  const {event,callbackUrl,project}=req.body||{};
-  if(event!=='cine.project.created'||!project?.id||!project?.topic) return res.status(400).json({error:'Invalid project job.'});
-  if(!callbackSecret) return res.status(503).json({error:'Configure PIPELINE_CALLBACK_SECRET.'});
-  const url=callbackUrl || callbackBase+'/api/internal/projects/'+project.id+'/result';
-  res.status(202).json({status:'processing',jobId:'local-'+project.id});
+app.post('/jobs', async (req, res) => {
+  const { event, callbackUrl, project } = req.body || {};
+  if (event !== 'cine.project.created' || !project?.id || !project?.topic) return res.status(400).json({ error: 'Invalid project job.' });
+  if (!callbackSecret) return res.status(503).json({ error: 'Configure PIPELINE_CALLBACK_SECRET.' });
+  const missing = [];
+  if (!falKey) missing.push('FAL_KEY (realistic AI video)');
+  if (!elevenKey) missing.push('ELEVENLABS_API_KEY (original music and advanced voice)');
+  if (!voiceId) missing.push('ELEVENLABS_VOICE_ID (narration voice)');
+  if (missing.length) return res.status(503).json({ error: 'Media providers are not configured: ' + missing.join(', ') });
+  const url = callbackUrl || callbackBase + '/api/internal/projects/' + project.id + '/result';
+  res.status(202).json({ status: 'processing', jobId: 'cine-' + project.id });
   try {
-    const plan=await createPlan(project);
-    const media=await renderProject(project,plan);
-    await callback(url,{status:'ready_for_review',...media,script:plan,postCaption:plan.facebookCaption||''});
-  } catch(error) {
-    try { await callback(url,{status:'generation_error',error:error.message}); } catch {}
-    console.error('Project job failed',project.id,error);
+    const plan = await createPlan(project);
+    const media = await renderProject(project, plan);
+    await callback(url, { status: 'ready_for_review', ...media, postCaption: plan.facebookCaption || '' });
+  } catch (error) {
+    try { await callback(url, { status: 'generation_error', error: error.message }); } catch {}
+    console.error('Project job failed', project.id, error);
   }
 });
-app.listen(port,()=>console.log('Cine local worker listening on '+port+' using '+model));
+app.listen(port, () => console.log('Cine AI media worker listening on ' + port + ' using ' + model));
