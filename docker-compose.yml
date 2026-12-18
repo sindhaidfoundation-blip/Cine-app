@@ -8,6 +8,14 @@ services:
       MEDIA_DIR: /media
       APP_ORIGIN: ${APP_ORIGIN:-*}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8080}
+      DEFAULT_AI_PROVIDER: ${DEFAULT_AI_PROVIDER:-ollama}
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4.1-mini}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_CHAT_MODEL: ${ANTHROPIC_CHAT_MODEL:-claude-sonnet-4-20250514}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       API_INTERNAL_URL: http://api:8080
       AI_PIPELINE_WEBHOOK_URL: http://worker:8090/jobs
       PIPELINE_CALLBACK_SECRET: ${PIPELINE_CALLBACK_SECRET:-change-this-secret}
@@ -22,6 +30,7 @@ services:
       - cine_media:/media
     depends_on:
       - worker
+      - ollama
   worker:
     build: ./worker
     restart: unless-stopped
