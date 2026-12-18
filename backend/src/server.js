@@ -91,14 +91,30 @@ const chatModes = {
  research:'You are a careful research assistant. Separate verified facts from uncertainty.'
 };
 function getChatProvider(requested) {
- const provider=requested || process.env.DEFAULT_AI_PROVIDER || (process.env.OPENAI_API_KEY?'openai':process.env.ANTHROPIC_API_KEY?'anthropic':'ollama');
- if(!['openai','anthropic','ollama'].includes(provider)) throw new Error('Unsupported AI provider.');
+ const provider=requested || process.env.DEFAULT_AI_PROVIDER || (process.env.GEMINI_API_KEY?'gemini':process.env.OPENAI_API_KEY?'openai':process.env.ANTHROPIC_API_KEY?'anthropic':'ollama');
+ if(!['gemini','openai','anthropic','ollama'].includes(provider)) throw new Error('Unsupported AI provider.');
+ if(provider==='gemini'&&!process.env.GEMINI_API_KEY) throw new Error('Gemini is not configured. Add GEMINI_API_KEY to backend environment.');
  if(provider==='openai'&&!process.env.OPENAI_API_KEY) throw new Error('OpenAI is not configured. Add OPENAI_API_KEY to backend environment.');
  if(provider==='anthropic'&&!process.env.ANTHROPIC_API_KEY) throw new Error('Claude is not configured. Add ANTHROPIC_API_KEY to backend environment.');
  return provider;
 }
 async function callChatProvider(provider,model,messages,mode) {
  const system=chatModes[mode]||chatModes.general;
+ if(provider==='gemini') {
+  const chosen=model||process.env.GEMINI_MODEL||'gemini-3.5-flash-lite';
+  const contents=messages.map(message=>({role:message.role==='assistant'?'model':'user',parts:[{text:message.content}]}));
+  const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(chosen)+':generateContent',{
+   method:'POST',
+   headers:{'content-type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY},
+   body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents,generationConfig:{temperature:0.7}}),
+   signal:AbortSignal.timeout(90000)
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok) throw new Error(data.error?.message||'Gemini request failed ('+response.status+').');
+  const text=(data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('\\n');
+  if(!text) throw new Error('Gemini returned no text. Try again or check the API key quota.');
+  return {text,model:chosen};
+ }
  if(provider==='openai') {
   const response=await fetch(process.env.OPENAI_BASE_URL||'https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+process.env.OPENAI_API_KEY},body:JSON.stringify({model:model||process.env.OPENAI_CHAT_MODEL||'gpt-4.1-mini',messages:[{role:'system',content:system},...messages],temperature:0.7}),signal:AbortSignal.timeout(90000)});
   const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error?.message||'OpenAI request failed ('+response.status+').');
@@ -196,9 +212,10 @@ app.post('/api/internal/projects/:id/result', async (req, res, next) => {
 });
 
 app.get('/api/ai/models',(_req,res)=>res.json({providers:[
+ {id:'gemini',name:'Gemini (free tier)',available:Boolean(process.env.GEMINI_API_KEY),model:process.env.GEMINI_MODEL||'gemini-3.5-flash-lite'},
  {id:'openai',name:'OpenAI',available:Boolean(process.env.OPENAI_API_KEY),model:process.env.OPENAI_CHAT_MODEL||'gpt-4.1-mini'},
  {id:'anthropic',name:'Claude',available:Boolean(process.env.ANTHROPIC_API_KEY),model:process.env.ANTHROPIC_CHAT_MODEL||'claude-sonnet-4-20250514'},
- {id:'ollama',name:'Local AI',available:true,model:process.env.OLLAMA_MODEL||'qwen2.5:3b'}
+ {id:'ollama',name:'Local AI',available:Boolean(process.env.OLLAMA_URL),model:process.env.OLLAMA_MODEL||'qwen2.5:3b'}
 ]}));
 app.post('/api/ai/chat',async(req,res)=>{
  try {
