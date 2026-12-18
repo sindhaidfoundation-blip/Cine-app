@@ -42,7 +42,7 @@ export default function App() {
   const [apiError,setApiError]=useState('');
   const [chatInput,setChatInput]=useState('');
   const [chatMessages,setChatMessages]=useState([]);
-  const [chatProvider,setChatProvider]=useState('ollama');
+  const [chatProvider,setChatProvider]=useState('gemini');
   const [chatMode,setChatMode]=useState('general');
   const [chatBusy,setChatBusy]=useState(false);
   const [researchBusy,setResearchBusy]=useState(false);
@@ -110,8 +110,8 @@ const onRefresh=async()=>{setRefreshing(true);await loadProjects();setRefreshing
     <View style={s.header}><View style={s.brandMark}><Ionicons name="videocam" size={21} color="#fff"/></View><View style={{flex:1}}><Text style={s.brand}>SUPER AI AGENT</Text><Text style={s.tagline}>AI VIDEO CREATION STUDIO</Text></View><View style={s.avatar}><Ionicons name="person" color="#C4B5FD" size={18}/></View></View>
     <View style={s.tabs}>{['Chat','Create','Projects','Settings'].map(t=><Pressable key={t} onPress={()=>setTab(t)} style={[s.tab,tab===t&&s.tabOn]}><Text style={[s.tabText,tab===t&&s.tabTextOn]}>{t}</Text></Pressable>)}</View>
     {tab==='Chat'?<View style={{flex:1,padding:16}}>
-      <Text style={s.pageTitle}>AI Assistant</Text><Text style={s.muted}>OpenAI, Claude aur local AI ke saath chat. API keys backend par secure rehti hain.</Text>
-      <View style={[s.chips,{marginTop:14}]}>{[{id:'ollama',label:'Local AI'},{id:'openai',label:'OpenAI'},{id:'anthropic',label:'Claude'}].map(x=><Chip key={x.id} label={x.label} active={chatProvider===x.id} onPress={()=>setChatProvider(x.id)}/>)}</View>
+      <Text style={s.pageTitle}>AI Assistant</Text><Text style={s.muted}>Gemini free-tier, OpenAI, Claude ya local AI. Gemini key backend par secure rehti hai.</Text>
+      <View style={[s.chips,{marginTop:14}]}>{[{id:'gemini',label:'Gemini (Free)'},{id:'ollama',label:'Local AI'},{id:'openai',label:'OpenAI'},{id:'anthropic',label:'Claude'}].map(x=><Chip key={x.id} label={x.label} active={chatProvider===x.id} onPress={()=>setChatProvider(x.id)}/>)}</View>
       <View style={[s.chips,{marginTop:9}]}>{[{id:'general',label:'Chat'},{id:'writing',label:'Writing'},{id:'coding',label:'Coding'},{id:'research',label:'Research mode'}].map(x=><Chip key={x.id} label={x.label} active={chatMode===x.id} onPress={()=>setChatMode(x.id)}/>)}</View>
       <ScrollView style={{flex:1,marginTop:14}} contentContainerStyle={{paddingBottom:14}}>
         {chatMessages.length===0?<View style={s.empty}><Ionicons name="sparkles" size={40} color="#A78BFA"/><Text style={s.emptyTitle}>What can I help with?</Text><Text style={s.muted}>Urdu, Hindi ya English mein sawal karein.</Text></View>:chatMessages.map((m,i)=><View key={i} style={[s.chatBubble,m.role==='user'?s.userBubble:s.assistantBubble]}><Text style={s.chatRole}>{m.role==='user'?'YOU':'SUPER AI AGENT'}</Text><Text style={s.chatText}>{m.content}</Text>{m.model?<Text style={s.chatMeta}>{m.provider} · {m.model}</Text>:null}</View>)}
