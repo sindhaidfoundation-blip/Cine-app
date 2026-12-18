@@ -1,0 +1,104 @@
+name: Android APK Build
+
+on:
+  push:
+    branches:
+      - 'codex/fix-termux-video-renderer'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build installable Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Generate a valid 1024x1024 PNG app icon
+        run: |
+          mkdir -p assets
+          python3 - <<'PY'
+          import math, struct, zlib
+          W = H = 1024
+          raw = bytearray()
+          cx = cy = 511.5
+          for y in range(H):
+              raw.append(0)
+              for x in range(W):
+                  # Deep navy background with a subtle blue-violet glow.
+                  dx, dy = x-cx, y-cy
+                  r = min(1.0, math.sqrt(dx*dx + dy*dy) / 850)
+                  glow = max(0.0, 1-r)
+                  red = int(9 + 17*glow)
+                  green = int(11 + 15*glow)
+                  blue = int(27 + 70*glow)
+                  # A clean cyan-to-violet AI star mark in the center.
+                  ang = math.atan2(dy, dx)
+                  radius = math.sqrt(dx*dx + dy*dy)
+                  star_edge = 245 + 72*math.cos(4*ang)
+                  if radius < star_edge:
+                      t = max(0.0, min(1.0, (dx-dy+500)/1000))
+                      red = int(35 + 55*t)
+                      green = int(210 - 65*t)
+                      blue = int(255 - 8*t)
+                  # Small dark center gives the mark a crisp, modern look.
+                  if radius < 72:
+                      red, green, blue = 9, 11, 27
+                  raw.extend((red, green, blue, 255))
+          def chunk(kind, data):
+              return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+          png = (b"\x89PNG\r\n\x1a\n"
+                 + chunk(b"IHDR", struct.pack(">2I5B", W, H, 8, 6, 0, 0, 0))
+                 + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+                 + chunk(b"IEND", b""))
+          with open("assets/icon.png", "wb") as out:
+              out.write(png)
+          # Verify PNG signature and all chunk CRCs before Expo reads it.
+          data = open("assets/icon.png", "rb").read()
+          assert data[:8] == b"\x89PNG\r\n\x1a\n"
+          pos = 8
+          while pos < len(data):
+              size = struct.unpack(">I", data[pos:pos+4])[0]
+              kind = data[pos+4:pos+8]
+              payload = data[pos+8:pos+8+size]
+              crc = struct.unpack(">I", data[pos+8+size:pos+12+size])[0]
+              assert zlib.crc32(kind + payload) & 0xffffffff == crc, kind
+              pos += 12 + size
+          assert pos == len(data)
+          print("Valid 1024x1024 PNG generated:", len(data), "bytes")
+          PY
+
+      - name: Generate native Android project
+        run: CI=1 npx expo prebuild --platform android --no-install
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: super-ai-agent-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

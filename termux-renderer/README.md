@@ -15,6 +15,10 @@ node server.mjs
 
 Keep Termux open while rendering. The app sends the topic to `http://127.0.0.1:8091`. Check it in Termux or the phone browser at `http://127.0.0.1:8091/health`.
 
+## Automated output test
+
+The repository CI runs `node termux-renderer/test-renderer.mjs` on a Linux runner with FFmpeg. It starts the actual renderer, creates an MP4, checks that it is 15 seconds at 720x1280, downloads the file, and inspects a decoded frame for visible title pixels. This catches the previous class of bug where a request could return success while the resulting video looked blank. The test cleans up its generated files afterward.
+
 ## Limitations
 
 - This makes animated motion-graphics MP4s, not photorealistic AI-generated video footage.
