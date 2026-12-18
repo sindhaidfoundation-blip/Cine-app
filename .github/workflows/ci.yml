@@ -1,9 +1,10 @@
 name: Cine App CI
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - 'codex/**'
   pull_request:
-    branches: [main]
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -12,6 +13,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Install FFmpeg and test font
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
       - name: Install mobile dependencies
         run: npm install
       - name: Validate Expo config
@@ -31,3 +36,7 @@ jobs:
       - name: Run backend tests
         working-directory: backend
         run: npm test
+      - name: Check Termux renderer syntax
+        run: node --check termux-renderer/server.mjs
+      - name: Run renderer end-to-end smoke test
+        run: node termux-renderer/test-renderer.mjs
