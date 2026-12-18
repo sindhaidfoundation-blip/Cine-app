@@ -13,6 +13,33 @@ app.use('/media', express.static(mediaDir, { fallthrough: false, maxAge: '1d' })
 app.use(cors({ origin: process.env.APP_ORIGIN || '*' }));
 app.use(express.json({ limit: '2mb' }));
 
+// Render runs behind a trusted reverse proxy. Use the forwarded client IP for basic throttling.
+app.set('trust proxy', 1);
+const aiRateLimit = (maxRequests = 10, windowMs = 10 * 60 * 1000) => {
+  const hits = new Map();
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    let entry = hits.get(key);
+    if (!entry || now >= entry.resetAt) {
+      entry = { count: 0, resetAt: now + windowMs };
+      hits.set(key, entry);
+    }
+    entry.count += 1;
+    for (const [ip, value] of hits) {
+      if (now >= value.resetAt) hits.delete(ip);
+    }
+    res.set('RateLimit-Limit', String(maxRequests));
+    res.set('RateLimit-Remaining', String(Math.max(0, maxRequests - entry.count)));
+    res.set('RateLimit-Reset', String(Math.ceil(entry.resetAt / 1000)));
+    if (entry.count > maxRequests) {
+      return res.status(429).json({ error: 'Too many AI requests from this network. Please wait a few minutes and try again.' });
+    }
+    next();
+  };
+};
+const limitAiRequests = aiRateLimit(10, 10 * 60 * 1000);
+
 const choices = {
   language: ['Auto choose','English','Urdu','Hindi','Arabic','Spanish','French','Turkish'],
   visualStyle: ['Auto style','Realistic','Cinematic','Documentary','Animation'],
@@ -217,7 +244,7 @@ app.get('/api/ai/models',(_req,res)=>res.json({providers:[
  {id:'anthropic',name:'Claude',available:Boolean(process.env.ANTHROPIC_API_KEY),model:process.env.ANTHROPIC_CHAT_MODEL||'claude-sonnet-4-20250514'},
  {id:'ollama',name:'Local AI',available:Boolean(process.env.OLLAMA_URL),model:process.env.OLLAMA_MODEL||'qwen2.5:3b'}
 ]}));
-app.post('/api/ai/chat',async(req,res)=>{
+app.post('/api/ai/chat',limitAiRequests,async(req,res)=>{
  try {
   const {provider:requested,model,mode='general',messages}=req.body||{};
   if(!Array.isArray(messages)||messages.length<1||messages.length>40) return res.status(400).json({error:'Send between 1 and 40 messages.'});
@@ -228,7 +255,7 @@ app.post('/api/ai/chat',async(req,res)=>{
   res.json({provider,...result});
  } catch(e) { res.status(/not configured|unsupported/i.test(e.message)?503:502).json({error:e.message||'AI request failed.'}); }
 });
-app.post('/api/ai/research',async(req,res)=>{
+app.post('/api/ai/research',limitAiRequests,async(req,res)=>{
  try {
   const query=typeof req.body?.query==='string'?req.body.query.trim().slice(0,500):'';
   if(query.length<3) return res.status(400).json({error:'Research query must be at least 3 characters.'});
