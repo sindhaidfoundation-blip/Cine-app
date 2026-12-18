@@ -123,6 +123,9 @@ app.post('/api/projects', async (req, res, next) => {
   try {
     const issue = validateProject(req.body);
     if (issue) return res.status(400).json({ error: issue });
+    if (!process.env.AI_PIPELINE_WEBHOOK_URL) {
+      return res.status(503).json({ error: 'Video rendering is not configured. No project was created. Configure a rendering worker before trying again.' });
+    }
     const project = {
       id: randomUUID(), topic: req.body.topic.trim(), title: req.body.topic.trim().slice(0, 90),
       language: req.body.language || 'Auto choose', visualStyle: req.body.visualStyle || 'Auto style',
@@ -130,7 +133,7 @@ app.post('/api/projects', async (req, res, next) => {
       generateCaptions: req.body.generateCaptions !== false,
       publishToFacebook: Boolean(req.body.publishToFacebook), autoPost: Boolean(req.body.autoPost),
       requireApproval: req.body.requireApproval !== false,
-      status: process.env.AI_PIPELINE_WEBHOOK_URL ? 'queued' : 'needs_ai_provider',
+      status: 'queued',
       createdAt: new Date().toISOString()
     };
     const all = await readAll();
