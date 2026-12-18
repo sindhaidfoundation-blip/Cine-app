@@ -10,6 +10,7 @@ const languages = ['Auto choose','English','Urdu','Hindi','Arabic','Spanish','Fr
 const visualStyles = ['Auto style','Realistic','Cinematic','Documentary','Animation'];
 const durations = ['Auto','30–60 sec','1–3 min','5–10 min'];
 const musicModes = ['Background music','Full song with lyrics','Both'];
+const songGenres = ['Pop','Cinematic','Qawwali','Nasheed','Hip-hop','Lo-fi','Rock','Folk','Classical'];
 
 function Chip({ label, active, onPress }) {
   return <Pressable onPress={onPress} style={[s.chip, active && s.chipActive]}><Text style={[s.chipText, active && s.chipTextActive]}>{label}</Text></Pressable>;
@@ -47,6 +48,14 @@ export default function App() {
   const [chatMode,setChatMode]=useState('general');
   const [chatBusy,setChatBusy]=useState(false);
   const [researchBusy,setResearchBusy]=useState(false);
+  const [songPrompt,setSongPrompt]=useState('');
+  const [songLyrics,setSongLyrics]=useState('');
+  const [songGenre,setSongGenre]=useState('Pop');
+  const [songLanguage,setSongLanguage]=useState('Urdu');
+  const [songGender,setSongGender]=useState('female');
+  const [songInstrumental,setSongInstrumental]=useState(false);
+  const [songBusy,setSongBusy]=useState(false);
+  const [songTask,setSongTask]=useState(null);
 
   const config=useMemo(()=>({topic:topic.trim(),language,visualStyle:visual,duration,musicMode:music,generateCaptions:captions,publishToFacebook:facebook,autoPost,requireApproval:approval}),[topic,language,visual,duration,music,captions,facebook,autoPost,approval]);
 
@@ -82,6 +91,21 @@ export default function App() {
     }catch(e){
       Alert.alert('Free renderer not running','Termux mein renderer start karein.\n\ncd ~/Cine-app/termux-renderer\nnode server.mjs\n\nDetails: '+(e.message||'Connection failed.'));
     }finally{setLoading(false);}
+  }
+
+  async function generateSong(){
+    if(songBusy)return;
+    if(!API_URL){Alert.alert('Backend required','Song generation needs the secure online backend.');return;}
+    if(songPrompt.trim().length<3&&!songLyrics.trim()){Alert.alert('Add a song idea','Enter a prompt or paste your lyrics.');return;}
+    setSongBusy(true);setSongTask(null);
+    try{
+      const r=await fetch(API_URL+'/api/music/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:songPrompt.trim(),lyrics:songLyrics.trim(),music_style:songGenre,language:songLanguage,gender:songGender,make_instrumental:songInstrumental})});
+      const data=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(data.error||'Song generation could not be started.');
+      setSongTask(data.task_id||data.taskId||'Submitted');
+      Alert.alert('Song request submitted','MusicGPT accepted the request. Check the task in your MusicGPT dashboard for the finished audio.');
+    }catch(e){Alert.alert('Song generation unavailable',e.message);}
+    finally{setSongBusy(false);}
   }
 
   async function projectAction(id, action){
@@ -132,6 +156,19 @@ const onRefresh=async()=>{setRefreshing(true);await loadProjects();setRefreshing
     </View>:tab==='Create'?<ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
       <LinearGradient colors={['#241B49','#11182B','#10131D']} style={s.hero}><View style={s.heroPill}><Ionicons name="sparkles" color="#C4B5FD" size={13}/><Text style={s.heroPillText}>AI VIDEO + MUSIC STUDIO</Text></View><Text style={s.heroTitle}>One topic.{ '\n' }A whole production.</Text><Text style={s.heroSub}>Describe your idea. Super AI Agent plans the video, soundtrack, lyrics and captions.</Text><View style={s.heroOrb}/></LinearGradient>
       <Section title="Video type" subtitle="Choose free animated motion graphics or real AI footage."><View style={s.chips}><Chip label="Free animated MP4" active={videoType==='animated'} onPress={()=>setVideoType('animated')}/><Chip label="Real AI video" active={videoType==='real'} onPress={()=>setVideoType('real')}/></View><Text style={s.hint}>{videoType==='animated'?'Runs locally on this Android phone using Termux + FFmpeg.':'Requires a compatible GPU service; not available on the current free backend.'}</Text></Section>
+      <Section title="AI Song Studio" subtitle="Create a full vocal song from a prompt or your own lyrics. API access is optional and costs are never triggered until you tap Generate.">
+        <Text style={s.settingTitle}>Song idea / prompt</Text>
+        <TextInput value={songPrompt} onChangeText={setSongPrompt} placeholder="e.g. An emotional Urdu song about hope and home..." placeholderTextColor="#74788A" multiline style={s.topicInput}/>
+        <Text style={[s.settingTitle,{marginTop:14}]}>Your own lyrics (optional)</Text>
+        <TextInput value={songLyrics} onChangeText={setSongLyrics} placeholder="Paste your lyrics here, or leave blank for AI-written lyrics." placeholderTextColor="#74788A" multiline style={[s.topicInput,{minHeight:90}]}/>
+        <Text style={[s.settingTitle,{marginTop:14}]}>Genre</Text><View style={s.chips}>{songGenres.map(x=><Chip key={x} label={x} active={songGenre===x} onPress={()=>setSongGenre(x)}/>)}</View>
+        <Text style={[s.settingTitle,{marginTop:14}]}>Language</Text><View style={s.chips}>{['Urdu','Hindi','English','Arabic'].map(x=><Chip key={x} label={x} active={songLanguage===x} onPress={()=>setSongLanguage(x)}/>)}</View>
+        <Text style={[s.settingTitle,{marginTop:14}]}>Vocal style</Text><View style={s.chips}><Chip label="Female" active={songGender==='female'} onPress={()=>setSongGender('female')}/><Chip label="Male" active={songGender==='male'} onPress={()=>setSongGender('male')}/></View>
+        <View style={s.settingRow}><View style={{flex:1}}><Text style={s.settingTitle}>Instrumental only</Text><Text style={s.settingDesc}>Turn off for vocals and lyrics.</Text></View><Switch value={songInstrumental} onValueChange={setSongInstrumental} trackColor={{true:'#7C3AED',false:'#383B49'}} thumbColor="#fff"/></View>
+        <PrimaryButton title="Generate AI song" onPress={generateSong} loading={songBusy} disabled={songPrompt.trim().length<3&&!songLyrics.trim()}/>
+        {songTask?<View style={s.infoCard}><Text style={s.settingTitle}>Song generation submitted</Text><Text style={s.settingDesc}>Task ID: {songTask}</Text><Text style={s.settingDesc}>MusicGPT is processing your request. Open your MusicGPT API dashboard to check the task and download the generated MP3 when ready.</Text></View>:null}
+        <Text style={s.footerNote}>Music generation requires a MusicGPT API key on the secure backend. New-account free song allowance and subsequent per-song pricing are controlled by MusicGPT. No paid generation is started unless you configure the key and tap this button.</Text>
+      </Section>
       <Section title="What should we create?" subtitle="Start with just one topic or idea."><TextInput value={topic} onChangeText={setTopic} placeholder="e.g. The lost city beneath the ocean..." placeholderTextColor="#74788A" multiline style={s.topicInput}/><Text style={s.hint}>Be as brief or detailed as you like.</Text></Section>
       <Section title="Language" subtitle="Auto choose lets AI match the topic."><View style={s.chips}>{languages.map(x=><Chip key={x} label={x} active={language===x} onPress={()=>setLanguage(x)}/>)}</View></Section>
       <Section title="Visual direction"><View style={s.chips}>{visualStyles.map(x=><Chip key={x} label={x} active={visual===x} onPress={()=>setVisual(x)}/>)}</View></Section>
