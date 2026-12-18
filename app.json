@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "Cine AI Creator",
-    "slug": "cine-ai-creator",
+    "name": "Super AI Agent",
+    "slug": "super-ai-agent",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
@@ -10,14 +10,14 @@
       "backgroundColor": "#090B12"
     },
     "android": {
-      "package": "com.cineai.creator",
+      "package": "com.superaiagent.creator",
       "adaptiveIcon": {
         "backgroundColor": "#090B12"
       }
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.cineai.creator"
+      "bundleIdentifier": "com.superaiagent.creator"
     },
     "web": {
       "bundler": "metro"
