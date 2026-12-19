@@ -280,9 +280,12 @@ async function renderProject(project, plan) {
     await writeFile(captionsFile, srt, 'utf8');
   }
   // Render locally on the worker, then persist finished deliverables on the API disk.
-  await uploadToApi(output, id, 'video.mp4');
-  if (project.generateCaptions) await uploadToApi(captionsFile, id, 'captions.srt');
-  if (hasMusic) await uploadToApi(music, id, 'original-song.mp3');
+  // Docker Compose already shares /media; Render uses separate filesystems.
+  if (process.env.MEDIA_UPLOAD_REQUIRED === 'true') {
+    await uploadToApi(output, id, 'video.mp4');
+    if (project.generateCaptions) await uploadToApi(captionsFile, id, 'captions.srt');
+    if (hasMusic) await uploadToApi(music, id, 'original-song.mp3');
+  }
   return {
     videoUrl: publicBase + '/media/' + id + '.mp4',
     ...(project.generateCaptions ? { captionsUrl: publicBase + '/media/' + id + '.srt' } : {}),
