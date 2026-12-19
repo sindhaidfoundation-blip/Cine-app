@@ -102,7 +102,7 @@ const onRefresh=async()=>{setRefreshing(true);await loadProjects();setRefreshing
     const query=chatInput.trim();if(!query||researchBusy)return;
     if(!API_URL){Alert.alert('Backend required','Settings mein backend URL configure karein.');return;}
     setResearchBusy(true);setChatMessages(old=>[...old,{role:'user',content:'Research: '+query}]);setChatInput('');
-    try{const r=await fetch(API_URL+'/api/ai/research',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query})});const data=await r.json();if(!r.ok)throw new Error(data.error||'Research failed.');const answer=[data.answer,...(data.results||[]).map(x=>x.title+'\\n'+x.url+'\\n'+x.content)].filter(Boolean).join('\\n\\n');setChatMessages(old=>[...old,{role:'assistant',content:answer||'No results found.'}]);}
+    try{const r=await fetch(API_URL+'/api/ai/research',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query})});const data=await r.json();if(!r.ok)throw new Error(data.error||'Research failed.');const answer=[data.answer,...(data.results||[]).map(x=>x.title+'\n'+x.url+'\n'+x.content)].filter(Boolean).join('\n\n');setChatMessages(old=>[...old,{role:'assistant',content:answer||'No results found.'}]);}
     catch(e){setChatMessages(old=>[...old,{role:'assistant',content:'Research error: '+e.message}]);}finally{setResearchBusy(false);}
   }
 
