@@ -34,7 +34,8 @@ Requirements: Node.js 20+, Docker Desktop with Compose, Expo tooling, and provid
    ```
 
 2. Configure at minimum:
-   - `PIPELINE_CALLBACK_SECRET`: replace with a long random secret.
+   - `PIPELINE_CALLBACK_SECRET`: replace with a long random secret used to authenticate worker callbacks.
+   - `AI_PIPELINE_WEBHOOK_SECRET`: set a separate long random secret used to authenticate API-to-worker job submissions.
    - `PUBLIC_API_URL`: public HTTPS API URL (or LAN URL for local Expo testing).
    - `FAL_KEY`: fal.ai API key with model request submit/read permissions.
    - `ELEVENLABS_API_KEY`: ElevenLabs API key with Music and Text-to-Speech access.
@@ -42,13 +43,13 @@ Requirements: Node.js 20+, Docker Desktop with Compose, Expo tooling, and provid
 
    Optional model settings: `FAL_VIDEO_MODEL` (default `fal-ai/veo3.1`), `FAL_VIDEO_RESOLUTION` (default `720p`), `ELEVENLABS_TTS_MODEL` (default `eleven_multilingual_v2`), `ELEVENLABS_MUSIC_MODEL` (default `music_v2_5`) and `ELEVENLABS_MUSIC_LENGTH_MS` (default 90000; maximum 600000).
 
-3. Start services:
+3. Start services (local Docker Compose):
 
    ```bash
    docker compose up --build -d
    ```
 
-   The worker automatically waits for Ollama and downloads the configured local model if missing. It does not need a manual model pull.
+   The worker automatically waits for Ollama and downloads the configured local model if missing. The API and worker must receive the same `AI_PIPELINE_WEBHOOK_SECRET`; the worker rejects unauthenticated job requests. The worker verifies the final MP4 with ffprobe and only reports success when the file contains both audio and video streams and has the requested runtime. Long narration is split into provider-safe chunks and reassembled before muxing. It does not need a manual model pull.
 
 4. Check health:
 
@@ -112,7 +113,7 @@ The current worker requires all three media settings (`FAL_KEY`, `ELEVENLABS_API
 
 ## CI and testing
 
-GitHub Actions runs Expo configuration validation, Node syntax checks and backend tests. CI does not call paid fal.ai or ElevenLabs endpoints and cannot prove real generation works. Before public launch, run one short paid end-to-end test per provider, inspect output quality, validate media duration and audio sync, and verify current provider costs and terms.
+GitHub Actions runs Expo configuration validation, Node syntax checks and backend tests. CI does not call paid fal.ai or ElevenLabs endpoints and cannot prove real generation works. A real paid test is still required after configuring provider keys and a persistent shared `/media` volume. Before public launch, run one short paid end-to-end test per provider, inspect output quality, validate media duration and audio sync, and verify current provider costs and terms.
 
 
 ## Commercial resale readiness (honest status)

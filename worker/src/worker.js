@@ -1,7 +1,9 @@
 import express from 'express';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, stat, readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 
 const run = promisify(execFile);
@@ -11,6 +13,12 @@ const port = Number(process.env.PORT || 8090);
 const ollamaUrl = (process.env.OLLAMA_URL || 'http://ollama:11434').replace(/\/+$/, '');
 const model = process.env.OLLAMA_MODEL || 'qwen2.5:3b';
 const callbackSecret = process.env.PIPELINE_CALLBACK_SECRET || '';
+const webhookSecret = process.env.AI_PIPELINE_WEBHOOK_SECRET || callbackSecret;
+const authMatches = (provided, expected) => {
+  if (!provided || !expected) return false;
+  const a = Buffer.from(provided), b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+};
 const callbackBase = process.env.API_INTERNAL_URL || 'http://api:8080';
 const publicBase = (process.env.PUBLIC_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
 const mediaDir = process.env.MEDIA_DIR || '/media';
@@ -100,6 +108,17 @@ function languageCode(value='') {
   if (lang.includes('turkish')) return 'tr';
   return 'en';
 }
+async function uploadToApi(source, projectId, filename) {
+  const response = await fetch(callbackBase + '/api/internal/media/' + encodeURIComponent(projectId) + '/' + encodeURIComponent(filename), {
+    method: 'PUT',
+    headers: { authorization: 'Bearer ' + callbackSecret, 'content-type': 'application/octet-stream' },
+    body: createReadStream(source),
+    duplex: 'half',
+    signal: AbortSignal.timeout(600000)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error('API media upload failed for ' + filename + ': ' + (result.error || 'HTTP ' + response.status));
+}
 async function downloadTo(url, destination) {
   const response = await fetch(url, { signal: AbortSignal.timeout(180000) });
   if (!response.ok) throw new Error('Media download failed with HTTP ' + response.status);
@@ -137,16 +156,41 @@ async function falVideo(prompt, destination) {
 }
 async function elevenLabsSpeech(text, destination) {
   if (!elevenKey || !voiceId) throw new Error('Advanced voice generation requires ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID.');
-  const response = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(voiceId) + '?output_format=mp3_44100_128', {
-    method: 'POST', headers: { 'xi-api-key': elevenKey, 'content-type': 'application/json' },
-    body: JSON.stringify({ text, model_id: voiceModel, voice_settings: { stability: 0.48, similarity_boost: 0.78, style: 0.35, use_speaker_boost: true } }),
-    signal: AbortSignal.timeout(180000)
-  });
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '');
-    throw new Error('ElevenLabs voice generation failed (HTTP ' + response.status + '): ' + detail.slice(0, 300));
+  const sentences = String(text || '').match(/[^.!?؟۔]+[.!?؟۔]?/gu) || [String(text || '')];
+  const chunks = [];
+  let current = '';
+  for (const sentence of sentences) {
+    if (sentence.length > 4500) {
+      if (current.trim()) chunks.push(current.trim());
+      current = '';
+      for (let i = 0; i < sentence.length; i += 4000) chunks.push(sentence.slice(i, i + 4000).trim());
+    } else if ((current + sentence).length > 4500) {
+      if (current.trim()) chunks.push(current.trim());
+      current = sentence;
+    } else current += sentence;
   }
-  await writeFile(destination, Buffer.from(await response.arrayBuffer()));
+  if (current.trim()) chunks.push(current.trim());
+  if (!chunks.length) throw new Error('Narration script is empty.');
+  const folder = path.dirname(destination);
+  const parts = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const response = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(voiceId) + '?output_format=mp3_44100_128', {
+      method: 'POST', headers: { 'xi-api-key': elevenKey, 'content-type': 'application/json' },
+      body: JSON.stringify({ text: chunks[i], model_id: voiceModel, voice_settings: { stability: 0.48, similarity_boost: 0.78, style: 0.35, use_speaker_boost: true } }),
+      signal: AbortSignal.timeout(180000)
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      throw new Error('ElevenLabs voice generation failed on narration part ' + (i + 1) + ' (HTTP ' + response.status + '): ' + detail.slice(0, 300));
+    }
+    const part = path.join(folder, 'narration-part-' + i + '.mp3');
+    await writeFile(part, Buffer.from(await response.arrayBuffer()));
+    parts.push(part);
+  }
+  if (parts.length === 1) { await writeFile(destination, await readFile(parts[0])); return; }
+  const list = path.join(folder, 'narration-concat.txt');
+  await writeFile(list, parts.map(file => "file '" + file.replace(/'/g, "'\\''") + "'").join('\n'), 'utf8');
+  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c:a', 'libmp3lame', '-q:a', '3', destination], { timeout: 180000 });
 }
 async function elevenLabsMusic(project, plan, destination) {
   if (!elevenKey) throw new Error('Original song generation requires ELEVENLABS_API_KEY.');
@@ -189,10 +233,15 @@ async function renderProject(project, plan) {
     const prompt = String(scene.visual || scene.narration || project.topic).slice(0, 1500) +
       '. Camera direction: ' + shotTypes[i % shotTypes.length] + '. Shot variation ' + (i + 1) +
       '. Photorealistic live-action cinematic footage, coherent physical motion, realistic materials and lighting, professional camera movement. No text, no subtitles, no logos.';
+    const rawClip = path.join(work, 'scene-' + i + '-raw.mp4');
     const clip = path.join(work, 'scene-' + i + '.mp4');
-    await falVideo(prompt, clip);
+    await falVideo(prompt, rawClip);
+    // Normalize every provider clip before concat: models may return different sizes,
+    // frame rates, codecs, or pixel formats, which otherwise break concat demuxing.
+    await run('ffmpeg', ['-y', '-i', rawClip, '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-movflags', '+faststart', clip], { timeout: 180000 });
     clips.push(clip);
-    const duration = Number((await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', clip])).stdout.trim()) || 8;
+    const duration = Number((await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', clip])).stdout.trim());
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error('Generated scene ' + (i + 1) + ' is not a valid video file.');
     const line = String(scene.narration || '').trim();
     const captionStart = Math.min(targetDuration, cursor);
     const captionEnd = Math.min(targetDuration, cursor + duration);
@@ -202,7 +251,7 @@ async function renderProject(project, plan) {
   const list = path.join(work, 'concat.txt');
   await writeFile(list, clips.map(file => "file '" + file.replace(/'/g, "'\\''") + "'").join('\n'), 'utf8');
   const silent = path.join(work, 'video-only.mp4');
-  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-an', '-t', String(targetDuration), silent], { timeout: 300000 });
+  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-vf', 'tpad=stop_mode=clone:stop_duration=' + String(targetDuration), '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-an', '-t', String(targetDuration), silent], { timeout: 300000 });
   const narration = String(plan.narration || scenes.map(s => s.narration).filter(Boolean).join('. ') || plan.logline || project.topic);
   const voice = path.join(work, 'narration.mp3');
   await elevenLabsSpeech(narration, voice);
@@ -214,14 +263,28 @@ async function renderProject(project, plan) {
   const args = ['-y', '-i', silent, '-i', voice];
   if (hasMusic) args.push('-stream_loop', '-1', '-i', music);
   const filter = hasMusic
-    ? '[1:a]volume=1.0[voice];[2:a]volume=0.22[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2[a]'
-    : '[1:a]volume=1.0[a]';
+    ? '[1:a]apad=whole_dur=' + targetDuration + ',atrim=duration=' + targetDuration + ',volume=1.0[voice];[2:a]volume=0.22,apad=whole_dur=' + targetDuration + ',atrim=duration=' + targetDuration + '[music];[voice][music]amix=inputs=2:duration=longest:dropout_transition=2,atrim=duration=' + targetDuration + '[a]'
+    : '[1:a]apad=whole_dur=' + targetDuration + ',atrim=duration=' + targetDuration + ',volume=1.0[a]';
   args.push('-filter_complex', filter, '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-t', String(targetDuration), '-movflags', '+faststart', output);
   await run('ffmpeg', args, { timeout: 300000 });
+  const outputInfo = JSON.parse((await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration,size:stream=codec_type,codec_name,width,height', '-of', 'json', output])).stdout);
+  const outputStats = await stat(output);
+  const outputDuration = Number(outputInfo.format?.duration);
+  const streamTypes = (outputInfo.streams || []).map(stream => stream.codec_type);
+  if (outputStats.size < 100000 || !Number.isFinite(outputDuration) || outputDuration < targetDuration - 1 || outputDuration > targetDuration + 2 || !streamTypes.includes('video') || !streamTypes.includes('audio')) {
+    throw new Error('Final MP4 validation failed: expected about ' + targetDuration + ' seconds with both video and audio streams.');
+  }
   const captionsFile = path.join(mediaDir, id + '.srt');
   if (project.generateCaptions) {
     const srt = captions.map((item, index) => (index + 1) + '\n' + srtTime(item.start) + ' --> ' + srtTime(item.end) + '\n' + item.text.replace(/\n+/g, ' ') + '\n').join('\n');
     await writeFile(captionsFile, srt, 'utf8');
+  }
+  // Render locally on the worker, then persist finished deliverables on the API disk.
+  // Docker Compose already shares /media; Render uses separate filesystems.
+  if (process.env.MEDIA_UPLOAD_REQUIRED === 'true') {
+    await uploadToApi(output, id, 'video.mp4');
+    if (project.generateCaptions) await uploadToApi(captionsFile, id, 'captions.srt');
+    if (hasMusic) await uploadToApi(music, id, 'original-song.mp3');
   }
   return {
     videoUrl: publicBase + '/media/' + id + '.mp4',
@@ -236,9 +299,10 @@ async function callback(url, payload) {
   if (!response.ok) throw new Error('Backend callback failed: HTTP ' + response.status);
 }
 app.post('/jobs', async (req, res) => {
+  if (!authMatches((req.get('authorization') || '').replace(/^Bearer\s+/i, ''), webhookSecret)) return res.status(401).json({ error: 'Unauthorized pipeline request.' });
   const { event, callbackUrl, project } = req.body || {};
   if (event !== 'cine.project.created' || !project?.id || !project?.topic) return res.status(400).json({ error: 'Invalid project job.' });
-  if (!callbackSecret) return res.status(503).json({ error: 'Configure PIPELINE_CALLBACK_SECRET.' });
+  if (!callbackSecret || !webhookSecret) return res.status(503).json({ error: 'Configure PIPELINE_CALLBACK_SECRET and AI_PIPELINE_WEBHOOK_SECRET.' });
   const missing = [];
   if (!falKey) missing.push('FAL_KEY (realistic AI video)');
   if (!elevenKey) missing.push('ELEVENLABS_API_KEY (original music and advanced voice)');

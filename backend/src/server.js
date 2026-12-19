@@ -3,6 +3,9 @@ import express from 'express';
 import cors from 'cors';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 
 const app = express();
@@ -11,6 +14,46 @@ const dataFile = path.resolve(process.cwd(), process.env.DATA_FILE || './data/pr
 const mediaDir = path.resolve(process.env.MEDIA_DIR || './media');
 app.use('/media', express.static(mediaDir, { fallthrough: false, maxAge: '1d' }));
 app.use(cors({ origin: process.env.APP_ORIGIN || '*' }));
+// Worker uploads rendered assets to the API's persistent disk. This route must
+// run before express.json so large MP4s are streamed instead of buffered in RAM.
+app.put('/api/internal/media/:id/:filename', async (req, res) => {
+  const auth = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const expected = process.env.PIPELINE_CALLBACK_SECRET || '';
+  const left = Buffer.from(auth), right = Buffer.from(expected);
+  if (!left.length || left.length !== right.length || !timingSafeEqual(left, right)) {
+    return res.status(401).json({ error: 'Unauthorized media upload.' });
+  }
+  const id = String(req.params.id || '');
+  const filename = String(req.params.filename || '');
+  if (!/^[a-f0-9-]{20,40}$/i.test(id) || !['video.mp4', 'captions.srt', 'original-song.mp3'].includes(filename)) {
+    return res.status(400).json({ error: 'Invalid media destination.' });
+  }
+  if (req.get('content-type') !== 'application/octet-stream') {
+    return res.status(415).json({ error: 'Expected application/octet-stream.' });
+  }
+  const destination = filename === 'video.mp4'
+    ? path.join(mediaDir, id + '.mp4')
+    : filename === 'captions.srt'
+      ? path.join(mediaDir, id + '.srt')
+      : path.join(mediaDir, id, 'original-song.mp3');
+  try {
+    await mkdir(path.dirname(destination), { recursive: true });
+    let bytes = 0;
+    const limit = 500 * 1024 * 1024;
+    const guard = new Transform({
+      transform(chunk, _encoding, done) {
+        bytes += chunk.length;
+        if (bytes > limit) return done(new Error('Upload exceeds the 500 MB limit.'));
+        done(null, chunk);
+      }
+    });
+    await pipeline(req, guard, createWriteStream(destination, { flags: 'w', mode: 0o600 }));
+    if (!bytes) throw new Error('Uploaded media file is empty.');
+    res.status(201).json({ ok: true, bytes });
+  } catch (error) {
+    res.status(400).json({ error: error.message || 'Media upload failed.' });
+  }
+});
 app.use(express.json({ limit: '2mb' }));
 
 // Render runs behind a trusted reverse proxy. Use the forwarded client IP for basic throttling.
@@ -138,7 +181,7 @@ async function callChatProvider(provider,model,messages,mode) {
   });
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw new Error(data.error?.message||'Gemini request failed ('+response.status+').');
-  const text=(data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('\\n');
+  const text=(data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('\n');
   if(!text) throw new Error('Gemini returned no text. Try again or check the API key quota.');
   return {text,model:chosen};
  }
@@ -151,126 +194,10 @@ async function callChatProvider(provider,model,messages,mode) {
   const chosen=model||process.env.ANTHROPIC_CHAT_MODEL||'claude-sonnet-4-20250514';
   const response=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':process.env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'},body:JSON.stringify({model:chosen,max_tokens:4096,system,messages}),signal:AbortSignal.timeout(90000)});
   const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error?.message||'Claude request failed ('+response.status+').');
-  return {text:(data.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\\n'),model:data.model||chosen};
+  return {text:(data.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n'),model:data.model||chosen};
  }
  const chosen=model||process.env.OLLAMA_MODEL||'qwen2.5:3b';
  const response=await fetch((process.env.OLLAMA_URL||'http://localhost:11434').replace(new RegExp('/+$'), '')+'/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:chosen,stream:false,messages:[{role:'system',content:system},...messages]}),signal:AbortSignal.timeout(120000)});
- const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||'Ollama request failed ('+response.status+').');
- return {text:data.message?.content||'',model:data.model||chosen};
-}
-app.get('/health', (_req, res) => res.json({ ok: true, service: 'cine-ai-api', version: '1.0.0' }));
-app.get('/api/projects', async (_req, res, next) => {
-  try { res.json((await readAll()).map(safe)); } catch (e) { next(e); }
-});
-app.post('/api/projects', async (req, res, next) => {
-  try {
-    const issue = validateProject(req.body);
-    if (issue) return res.status(400).json({ error: issue });
-    if (!process.env.AI_PIPELINE_WEBHOOK_URL) {
-      return res.status(503).json({ error: 'Video rendering is not configured. No project was created. Configure a rendering worker before trying again.' });
-    }
-    const project = {
-      id: randomUUID(), topic: req.body.topic.trim(), title: req.body.topic.trim().slice(0, 90),
-      language: req.body.language || 'Auto choose', visualStyle: req.body.visualStyle || 'Auto style',
-      duration: req.body.duration || 'Auto', musicMode: req.body.musicMode || 'Both',
-      generateCaptions: req.body.generateCaptions !== false,
-      publishToFacebook: Boolean(req.body.publishToFacebook), autoPost: Boolean(req.body.autoPost),
-      requireApproval: req.body.requireApproval !== false,
-      status: 'queued',
-      createdAt: new Date().toISOString()
-    };
-    const all = await readAll();
-    all.unshift(project);
-    await writeAll(all);
-    res.status(201).json(safe(project));
-    if (process.env.AI_PIPELINE_WEBHOOK_URL) void dispatchPipeline(project);
-  } catch (e) { next(e); }
-});
-app.get('/api/projects/:id', async (req, res, next) => {
-  try {
-    const p = (await readAll()).find((x) => x.id === req.params.id);
-    if (!p) return res.status(404).json({ error: 'Project not found.' });
-    res.json(safe(p));
-  } catch (e) { next(e); }
-});
-app.post('/api/projects/:id/approve', async (req, res, next) => {
-  try {
-    const p = (await readAll()).find((x) => x.id === req.params.id);
-    if (!p) return res.status(404).json({ error: 'Project not found.' });
-    if (!p.publishToFacebook) return res.status(409).json({ error: 'Facebook publishing was not selected.' });
-    if (!p.videoUrl) return res.status(409).json({ error: 'Video is not ready for review yet.' });
-    const updated = await updateProject(p.id, { approvedAt: new Date().toISOString(), status: 'approved' });
-    res.json(safe(updated));
-  } catch (e) { next(e); }
-});
-app.post('/api/projects/:id/publish', async (req, res, next) => {
-  try {
-    let p = (await readAll()).find((x) => x.id === req.params.id);
-    if (!p) return res.status(404).json({ error: 'Project not found.' });
-    if (!p.publishToFacebook) return res.status(409).json({ error: 'Facebook publishing was not selected.' });
-    if (p.requireApproval && !p.approvedAt) return res.status(409).json({ error: 'Approval is required before publishing.' });
-    if (!p.videoUrl) return res.status(409).json({ error: 'Video is not ready.' });
-    const postId = await publishToFacebook(p);
-    p = await updateProject(p.id, { status: 'published', facebookPostId: postId, publishedAt: new Date().toISOString() });
-    res.json(safe(p));
-  } catch (e) { res.status(503).json({ error: e.message }); }
-});
-// Called by your private AI worker after rendering. Protect this endpoint with a long random secret.
-app.post('/api/internal/projects/:id/result', async (req, res, next) => {
-  try {
-    if (!authMatches(bearer(req), process.env.PIPELINE_CALLBACK_SECRET)) return res.status(401).json({ error: 'Unauthorized callback.' });
-    const { status, videoUrl, musicUrl, captionsUrl, postCaption, script, error } = req.body || {};
-    if (videoUrl && !/^https?:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'videoUrl must use HTTP(S).' });
-    let p = await updateProject(req.params.id, {
-      status: status || (videoUrl ? 'ready_for_review' : 'processing'),
-      ...(videoUrl ? { videoUrl } : {}), ...(musicUrl ? { musicUrl } : {}),
-      ...(captionsUrl ? { captionsUrl } : {}), ...(postCaption ? { postCaption } : {}), ...(script ? { script } : {}),
-      ...(error ? { error: String(error).slice(0, 500) } : {})
-    });
-    if (!p) return res.status(404).json({ error: 'Project not found.' });
-    if (p.videoUrl && p.publishToFacebook && p.autoPost && !p.requireApproval) {
-      try {
-        const postId = await publishToFacebook(p);
-        p = await updateProject(p.id, { status: 'published', facebookPostId: postId, publishedAt: new Date().toISOString() });
-      } catch (e) { p = await updateProject(p.id, { status: 'publish_error', error: e.message }); }
-    }
-    res.json(safe(p));
-  } catch (e) { next(e); }
-});
-
-app.get('/api/ai/models',(_req,res)=>res.json({providers:[
- {id:'gemini',name:'Gemini (free tier)',available:Boolean(process.env.GEMINI_API_KEY),model:process.env.GEMINI_MODEL||'gemini-3.5-flash-lite'},
- {id:'openai',name:'OpenAI',available:Boolean(process.env.OPENAI_API_KEY),model:process.env.OPENAI_CHAT_MODEL||'gpt-4.1-mini'},
- {id:'anthropic',name:'Claude',available:Boolean(process.env.ANTHROPIC_API_KEY),model:process.env.ANTHROPIC_CHAT_MODEL||'claude-sonnet-4-20250514'},
- {id:'ollama',name:'Local AI',available:Boolean(process.env.OLLAMA_URL),model:process.env.OLLAMA_MODEL||'qwen2.5:3b'}
-]}));
-app.post('/api/ai/chat',limitAiRequests,async(req,res)=>{
- try {
-  const {provider:requested,model,mode='general',messages}=req.body||{};
-  if(!Array.isArray(messages)||messages.length<1||messages.length>40) return res.status(400).json({error:'Send between 1 and 40 messages.'});
-  const clean=messages.map(m=>({role:m?.role==='assistant'?'assistant':'user',content:typeof m?.content==='string'?m.content.slice(0,20000):''})).filter(m=>m.content.trim());
-  if(!clean.length||clean[clean.length-1].role!=='user') return res.status(400).json({error:'Last message must be a user message.'});
-  const provider=getChatProvider(requested);
-  const result=await callChatProvider(provider,typeof model==='string'?model.slice(0,120):undefined,clean,mode);
-  res.json({provider,...result});
- } catch(e) { res.status(/not configured|unsupported/i.test(e.message)?503:502).json({error:e.message||'AI request failed.'}); }
-});
-app.post('/api/ai/research',limitAiRequests,async(req,res)=>{
- try {
-  const query=typeof req.body?.query==='string'?req.body.query.trim().slice(0,500):'';
-  if(query.length<3) return res.status(400).json({error:'Research query must be at least 3 characters.'});
-  if(!process.env.TAVILY_API_KEY) return res.status(503).json({error:'Web research requires TAVILY_API_KEY on the backend.'});
-  const response=await fetch('https://api.tavily.com/search',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({api_key:process.env.TAVILY_API_KEY,query,search_depth:'basic',max_results:6,include_answer:true}),signal:AbortSignal.timeout(45000)});
-  const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.message||'Research provider failed.');
-  res.json({answer:data.answer||'',results:(data.results||[]).map(x=>({title:x.title,url:x.url,content:x.content,score:x.score}))});
- } catch(e) {res.status(502).json({error:e.message||'Research failed.'});}
-});
-app.use((err, _req, res, _next) => {
-  console.error(err);
-  res.status(500).json({ error: 'Internal server error.' });
-});
-app.listen(port, () => console.log('Cine AI API listening on port ' + port));
-),'')+'/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:chosen,stream:false,messages:[{role:'system',content:system},...messages]}),signal:AbortSignal.timeout(120000)});
  const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||'Ollama request failed ('+response.status+').');
  return {text:data.message?.content||'',model:data.model||chosen};
 }
@@ -352,11 +279,12 @@ app.post('/api/internal/projects/:id/result', async (req, res, next) => {
 });
 
 app.get('/api/ai/models',(_req,res)=>res.json({providers:[
+ {id:'gemini',name:'Gemini (free tier)',available:Boolean(process.env.GEMINI_API_KEY),model:process.env.GEMINI_MODEL||'gemini-3.5-flash-lite'},
  {id:'openai',name:'OpenAI',available:Boolean(process.env.OPENAI_API_KEY),model:process.env.OPENAI_CHAT_MODEL||'gpt-4.1-mini'},
  {id:'anthropic',name:'Claude',available:Boolean(process.env.ANTHROPIC_API_KEY),model:process.env.ANTHROPIC_CHAT_MODEL||'claude-sonnet-4-20250514'},
- {id:'ollama',name:'Local AI',available:true,model:process.env.OLLAMA_MODEL||'qwen2.5:3b'}
+ {id:'ollama',name:'Local AI',available:Boolean(process.env.OLLAMA_URL),model:process.env.OLLAMA_MODEL||'qwen2.5:3b'}
 ]}));
-app.post('/api/ai/chat',async(req,res)=>{
+app.post('/api/ai/chat',limitAiRequests,async(req,res)=>{
  try {
   const {provider:requested,model,mode='general',messages}=req.body||{};
   if(!Array.isArray(messages)||messages.length<1||messages.length>40) return res.status(400).json({error:'Send between 1 and 40 messages.'});
@@ -367,7 +295,7 @@ app.post('/api/ai/chat',async(req,res)=>{
   res.json({provider,...result});
  } catch(e) { res.status(/not configured|unsupported/i.test(e.message)?503:502).json({error:e.message||'AI request failed.'}); }
 });
-app.post('/api/ai/research',async(req,res)=>{
+app.post('/api/ai/research',limitAiRequests,async(req,res)=>{
  try {
   const query=typeof req.body?.query==='string'?req.body.query.trim().slice(0,500):'';
   if(query.length<3) return res.status(400).json({error:'Research query must be at least 3 characters.'});

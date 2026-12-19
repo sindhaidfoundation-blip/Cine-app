@@ -1,16 +1,27 @@
 services:
+  # The API owns the persistent disk and serves completed media to the app.
   - type: web
     name: super-ai-agent-api
     runtime: docker
     region: singapore
-    plan: free
+    plan: starter
     dockerContext: ./backend
     dockerfilePath: ./backend/Dockerfile
     healthCheckPath: /health
     autoDeploy: true
+    disk:
+      name: super-ai-agent-data
+      mountPath: /var/data
+      sizeGB: 10
     envVars:
       - key: NODE_ENV
         value: production
+      - key: PORT
+        value: "10000"
+      - key: DATA_FILE
+        value: /var/data/projects.json
+      - key: MEDIA_DIR
+        value: /var/data/media
       - key: DEFAULT_AI_PROVIDER
         value: gemini
       - key: GEMINI_MODEL
@@ -19,3 +30,52 @@ services:
         sync: false
       - key: APP_ORIGIN
         value: "*"
+      - key: PUBLIC_API_URL
+        value: https://super-ai-agent-api.onrender.com
+      - key: AI_PIPELINE_WEBHOOK_URL
+        value: http://super-ai-agent-worker:10000/jobs
+      - key: AI_PIPELINE_WEBHOOK_SECRET
+        sync: false
+      - key: PIPELINE_CALLBACK_SECRET
+        sync: false
+
+  # Private worker renders with FFmpeg and uploads final files to the API disk.
+  - type: pserv
+    name: super-ai-agent-worker
+    runtime: docker
+    region: singapore
+    plan: standard
+    dockerContext: ./worker
+    dockerfilePath: ./worker/Dockerfile
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: API_INTERNAL_URL
+        value: http://super-ai-agent-api:10000
+      - key: MEDIA_UPLOAD_REQUIRED
+        value: "true"
+      - key: PUBLIC_API_URL
+        value: https://super-ai-agent-api.onrender.com
+      - key: PIPELINE_CALLBACK_SECRET
+        sync: false
+      - key: AI_PIPELINE_WEBHOOK_SECRET
+        sync: false
+      - key: FAL_KEY
+        sync: false
+      - key: FAL_VIDEO_MODEL
+        value: fal-ai/veo3.1
+      - key: FAL_VIDEO_RESOLUTION
+        value: 720p
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: ELEVENLABS_VOICE_ID
+        sync: false
+      - key: ELEVENLABS_TTS_MODEL
+        value: eleven_multilingual_v2
+      - key: ELEVENLABS_MUSIC_MODEL
+        value: music_v2_5
+      - key: OLLAMA_URL
+        sync: false
+      - key: OLLAMA_MODEL
+        value: qwen2.5:3b
