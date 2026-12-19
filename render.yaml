@@ -17,7 +17,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: PORT
-        value: "8080"
+        value: "10000"
       - key: DATA_FILE
         value: /var/data/projects.json
       - key: MEDIA_DIR
@@ -33,7 +33,7 @@ services:
       - key: PUBLIC_API_URL
         value: https://super-ai-agent-api.onrender.com
       - key: AI_PIPELINE_WEBHOOK_URL
-        value: http://super-ai-agent-worker:8090/jobs
+        value: http://super-ai-agent-worker:10000/jobs
       - key: AI_PIPELINE_WEBHOOK_SECRET
         sync: false
       - key: PIPELINE_CALLBACK_SECRET
@@ -44,16 +44,15 @@ services:
     name: super-ai-agent-worker
     runtime: docker
     region: singapore
-    plan: starter
+    plan: standard
     dockerContext: ./worker
     dockerfilePath: ./worker/Dockerfile
-    healthCheckPath: /health
     autoDeploy: true
     envVars:
       - key: PORT
-        value: "8090"
+        value: "10000"
       - key: API_INTERNAL_URL
-        value: http://super-ai-agent-api:8080
+        value: http://super-ai-agent-api:10000
       - key: PUBLIC_API_URL
         value: https://super-ai-agent-api.onrender.com
       - key: PIPELINE_CALLBACK_SECRET
