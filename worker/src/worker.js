@@ -1,7 +1,7 @@
 import express from 'express';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, writeFile, stat, readFile } from 'node:fs/promises';
+import { mkdir, writeFile, stat, readFile, createReadStream } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 
@@ -106,6 +106,17 @@ function languageCode(value='') {
   if (lang.includes('french')) return 'fr';
   if (lang.includes('turkish')) return 'tr';
   return 'en';
+}
+async function uploadToApi(source, projectId, filename) {
+  const response = await fetch(callbackBase + '/api/internal/media/' + encodeURIComponent(projectId) + '/' + encodeURIComponent(filename), {
+    method: 'PUT',
+    headers: { authorization: 'Bearer ' + callbackSecret, 'content-type': 'application/octet-stream' },
+    body: createReadStream(source),
+    duplex: 'half',
+    signal: AbortSignal.timeout(600000)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error('API media upload failed for ' + filename + ': ' + (result.error || 'HTTP ' + response.status));
 }
 async function downloadTo(url, destination) {
   const response = await fetch(url, { signal: AbortSignal.timeout(180000) });
@@ -267,6 +278,10 @@ async function renderProject(project, plan) {
     const srt = captions.map((item, index) => (index + 1) + '\n' + srtTime(item.start) + ' --> ' + srtTime(item.end) + '\n' + item.text.replace(/\n+/g, ' ') + '\n').join('\n');
     await writeFile(captionsFile, srt, 'utf8');
   }
+  // Render locally on the worker, then persist finished deliverables on the API disk.
+  await uploadToApi(output, id, 'video.mp4');
+  if (project.generateCaptions) await uploadToApi(captionsFile, id, 'captions.srt');
+  if (hasMusic) await uploadToApi(music, id, 'original-song.mp3');
   return {
     videoUrl: publicBase + '/media/' + id + '.mp4',
     ...(project.generateCaptions ? { captionsUrl: publicBase + '/media/' + id + '.srt' } : {}),
