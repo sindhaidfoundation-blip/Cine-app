@@ -7,5 +7,5 @@ COPY src ./src
 RUN mkdir -p /media
 ENV NODE_ENV=production
 VOLUME ["/media"]
-EXPOSE 8090
+EXPOSE 10000
 CMD ["npm","start"]
