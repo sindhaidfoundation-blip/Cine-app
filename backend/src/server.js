@@ -17,7 +17,7 @@ app.use(cors({ origin: process.env.APP_ORIGIN || '*' }));
 // Worker uploads rendered assets to the API's persistent disk. This route must
 // run before express.json so large MP4s are streamed instead of buffered in RAM.
 app.put('/api/internal/media/:id/:filename', async (req, res) => {
-  const auth = (req.get('authorization') || '').replace(/^Bearer\\s+/i, '');
+  const auth = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
   const expected = process.env.PIPELINE_CALLBACK_SECRET || '';
   const left = Buffer.from(auth), right = Buffer.from(expected);
   if (!left.length || left.length !== right.length || !timingSafeEqual(left, right)) {
