@@ -53,6 +53,8 @@ services:
         value: "10000"
       - key: API_INTERNAL_URL
         value: http://super-ai-agent-api:10000
+      - key: MEDIA_UPLOAD_REQUIRED
+        value: "true"
       - key: PUBLIC_API_URL
         value: https://super-ai-agent-api.onrender.com
       - key: PIPELINE_CALLBACK_SECRET
