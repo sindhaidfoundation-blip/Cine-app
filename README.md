@@ -43,7 +43,7 @@ Requirements: Node.js 20+, Docker Desktop with Compose, Expo tooling, and provid
 
    Optional model settings: `FAL_VIDEO_MODEL` (default `fal-ai/veo3.1`), `FAL_VIDEO_RESOLUTION` (default `720p`), `ELEVENLABS_TTS_MODEL` (default `eleven_multilingual_v2`), `ELEVENLABS_MUSIC_MODEL` (default `music_v2_5`) and `ELEVENLABS_MUSIC_LENGTH_MS` (default 90000; maximum 600000).
 
-3. Start services:
+3. Start services (local Docker Compose):
 
    ```bash
    docker compose up --build -d
