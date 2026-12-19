@@ -2,7 +2,9 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, createWriteStream } from 'node:fs/promises';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 
 const app = express();
@@ -11,6 +13,46 @@ const dataFile = path.resolve(process.cwd(), process.env.DATA_FILE || './data/pr
 const mediaDir = path.resolve(process.env.MEDIA_DIR || './media');
 app.use('/media', express.static(mediaDir, { fallthrough: false, maxAge: '1d' }));
 app.use(cors({ origin: process.env.APP_ORIGIN || '*' }));
+// Worker uploads rendered assets to the API's persistent disk. This route must
+// run before express.json so large MP4s are streamed instead of buffered in RAM.
+app.put('/api/internal/media/:id/:filename', async (req, res) => {
+  const auth = (req.get('authorization') || '').replace(/^Bearer\\s+/i, '');
+  const expected = process.env.PIPELINE_CALLBACK_SECRET || '';
+  const left = Buffer.from(auth), right = Buffer.from(expected);
+  if (!left.length || left.length !== right.length || !timingSafeEqual(left, right)) {
+    return res.status(401).json({ error: 'Unauthorized media upload.' });
+  }
+  const id = String(req.params.id || '');
+  const filename = String(req.params.filename || '');
+  if (!/^[a-f0-9-]{20,40}$/i.test(id) || !['video.mp4', 'captions.srt', 'original-song.mp3'].includes(filename)) {
+    return res.status(400).json({ error: 'Invalid media destination.' });
+  }
+  if (req.get('content-type') !== 'application/octet-stream') {
+    return res.status(415).json({ error: 'Expected application/octet-stream.' });
+  }
+  const destination = filename === 'video.mp4'
+    ? path.join(mediaDir, id + '.mp4')
+    : filename === 'captions.srt'
+      ? path.join(mediaDir, id + '.srt')
+      : path.join(mediaDir, id, 'original-song.mp3');
+  try {
+    await mkdir(path.dirname(destination), { recursive: true });
+    let bytes = 0;
+    const limit = 500 * 1024 * 1024;
+    const guard = new Transform({
+      transform(chunk, _encoding, done) {
+        bytes += chunk.length;
+        if (bytes > limit) return done(new Error('Upload exceeds the 500 MB limit.'));
+        done(null, chunk);
+      }
+    });
+    await pipeline(req, guard, createWriteStream(destination, { flags: 'w', mode: 0o600 }));
+    if (!bytes) throw new Error('Uploaded media file is empty.');
+    res.status(201).json({ ok: true, bytes });
+  } catch (error) {
+    res.status(400).json({ error: error.message || 'Media upload failed.' });
+  }
+});
 app.use(express.json({ limit: '2mb' }));
 
 // Render runs behind a trusted reverse proxy. Use the forwarded client IP for basic throttling.
