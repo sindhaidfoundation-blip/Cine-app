@@ -1,7 +1,8 @@
 import express from 'express';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, writeFile, stat, readFile, createReadStream } from 'node:fs/promises';
+import { mkdir, writeFile, stat, readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 
