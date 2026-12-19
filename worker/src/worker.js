@@ -192,7 +192,8 @@ async function renderProject(project, plan) {
     const clip = path.join(work, 'scene-' + i + '.mp4');
     await falVideo(prompt, clip);
     clips.push(clip);
-    const duration = Number((await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', clip])).stdout.trim()) || 8;
+    const duration = Number((await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', clip])).stdout.trim());
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error('Generated scene ' + (i + 1) + ' is not a valid video file.');
     const line = String(scene.narration || '').trim();
     const captionStart = Math.min(targetDuration, cursor);
     const captionEnd = Math.min(targetDuration, cursor + duration);
@@ -202,7 +203,7 @@ async function renderProject(project, plan) {
   const list = path.join(work, 'concat.txt');
   await writeFile(list, clips.map(file => "file '" + file.replace(/'/g, "'\\''") + "'").join('\n'), 'utf8');
   const silent = path.join(work, 'video-only.mp4');
-  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-an', '-t', String(targetDuration), silent], { timeout: 300000 });
+  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-vf', 'tpad=stop_mode=clone:stop_duration=' + String(targetDuration), '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-an', '-t', String(targetDuration), silent], { timeout: 300000 });
   const narration = String(plan.narration || scenes.map(s => s.narration).filter(Boolean).join('. ') || plan.logline || project.topic);
   const voice = path.join(work, 'narration.mp3');
   await elevenLabsSpeech(narration, voice);
