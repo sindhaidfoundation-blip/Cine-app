@@ -138,7 +138,7 @@ async function callChatProvider(provider,model,messages,mode) {
   });
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw new Error(data.error?.message||'Gemini request failed ('+response.status+').');
-  const text=(data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('\\n');
+  const text=(data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('\n');
   if(!text) throw new Error('Gemini returned no text. Try again or check the API key quota.');
   return {text,model:chosen};
  }
@@ -151,7 +151,7 @@ async function callChatProvider(provider,model,messages,mode) {
   const chosen=model||process.env.ANTHROPIC_CHAT_MODEL||'claude-sonnet-4-20250514';
   const response=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':process.env.ANTHROPIC_API_KEY,'anthropic-version':'2023-06-01'},body:JSON.stringify({model:chosen,max_tokens:4096,system,messages}),signal:AbortSignal.timeout(90000)});
   const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error?.message||'Claude request failed ('+response.status+').');
-  return {text:(data.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\\n'),model:data.model||chosen};
+  return {text:(data.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n'),model:data.model||chosen};
  }
  const chosen=model||process.env.OLLAMA_MODEL||'qwen2.5:3b';
  const response=await fetch((process.env.OLLAMA_URL||'http://localhost:11434').replace(new RegExp('/+$'), '')+'/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:chosen,stream:false,messages:[{role:'system',content:system},...messages]}),signal:AbortSignal.timeout(120000)});
