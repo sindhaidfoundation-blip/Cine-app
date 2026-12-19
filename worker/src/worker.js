@@ -189,8 +189,12 @@ async function renderProject(project, plan) {
     const prompt = String(scene.visual || scene.narration || project.topic).slice(0, 1500) +
       '. Camera direction: ' + shotTypes[i % shotTypes.length] + '. Shot variation ' + (i + 1) +
       '. Photorealistic live-action cinematic footage, coherent physical motion, realistic materials and lighting, professional camera movement. No text, no subtitles, no logos.';
+    const rawClip = path.join(work, 'scene-' + i + '-raw.mp4');
     const clip = path.join(work, 'scene-' + i + '.mp4');
-    await falVideo(prompt, clip);
+    await falVideo(prompt, rawClip);
+    // Normalize every provider clip before concat: models may return different sizes,
+    // frame rates, codecs, or pixel formats, which otherwise break concat demuxing.
+    await run('ffmpeg', ['-y', '-i', rawClip, '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-movflags', '+faststart', clip], { timeout: 180000 });
     clips.push(clip);
     const duration = Number((await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', clip])).stdout.trim());
     if (!Number.isFinite(duration) || duration <= 0) throw new Error('Generated scene ' + (i + 1) + ' is not a valid video file.');
@@ -215,8 +219,8 @@ async function renderProject(project, plan) {
   const args = ['-y', '-i', silent, '-i', voice];
   if (hasMusic) args.push('-stream_loop', '-1', '-i', music);
   const filter = hasMusic
-    ? '[1:a]volume=1.0[voice];[2:a]volume=0.22[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2[a]'
-    : '[1:a]volume=1.0[a]';
+    ? '[1:a]apad=whole_dur=' + targetDuration + ',atrim=duration=' + targetDuration + ',volume=1.0[voice];[2:a]volume=0.22,apad=whole_dur=' + targetDuration + ',atrim=duration=' + targetDuration + '[music];[voice][music]amix=inputs=2:duration=longest:dropout_transition=2,atrim=duration=' + targetDuration + '[a]'
+    : '[1:a]apad=whole_dur=' + targetDuration + ',atrim=duration=' + targetDuration + ',volume=1.0[a]';
   args.push('-filter_complex', filter, '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-t', String(targetDuration), '-movflags', '+faststart', output);
   await run('ffmpeg', args, { timeout: 300000 });
   const captionsFile = path.join(mediaDir, id + '.srt');
