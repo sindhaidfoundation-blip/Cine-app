@@ -1,7 +1,7 @@
 import express from 'express';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, writeFile, stat } from 'node:fs/promises';
+import { mkdir, writeFile, stat, readFile } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 
@@ -175,7 +175,7 @@ async function elevenLabsSpeech(text, destination) {
     await writeFile(part, Buffer.from(await response.arrayBuffer()));
     parts.push(part);
   }
-  if (parts.length === 1) { await writeFile(destination, await import('node:fs/promises').then(fs => fs.readFile(parts[0]))); return; }
+  if (parts.length === 1) { await writeFile(destination, await readFile(parts[0])); return; }
   const list = path.join(folder, 'narration-concat.txt');
   await writeFile(list, parts.map(file => "file '" + file.replace(/'/g, "'\\''") + "'").join('\n'), 'utf8');
   await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c:a', 'libmp3lame', '-q:a', '3', destination], { timeout: 180000 });
@@ -280,7 +280,7 @@ async function callback(url, payload) {
   if (!response.ok) throw new Error('Backend callback failed: HTTP ' + response.status);
 }
 app.post('/jobs', async (req, res) => {
-  if (!authMatches((req.get('authorization') || '').replace(/^Bearer\\s+/i, ''), webhookSecret)) return res.status(401).json({ error: 'Unauthorized pipeline request.' });
+  if (!authMatches((req.get('authorization') || '').replace(/^Bearer\s+/i, ''), webhookSecret)) return res.status(401).json({ error: 'Unauthorized pipeline request.' });
   const { event, callbackUrl, project } = req.body || {};
   if (event !== 'cine.project.created' || !project?.id || !project?.topic) return res.status(400).json({ error: 'Invalid project job.' });
   if (!callbackSecret || !webhookSecret) return res.status(503).json({ error: 'Configure PIPELINE_CALLBACK_SECRET and AI_PIPELINE_WEBHOOK_SECRET.' });
